@@ -23,6 +23,7 @@ import {
   ImageStrip,
   MAX_ATTACHED_IMAGES,
 } from "@/features/image-attach/ImageStrip";
+import { ImageAnnotationModal } from "@/features/image-annotation/ImageAnnotationModal";
 import {
   HistoryPanel,
   PromptHistoryItem,
@@ -115,6 +116,7 @@ export function PromptEditor({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editingImage, setEditingImage] = useState<AttachedImage | null>(null);
   const [cursorRange, setCursorRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -136,10 +138,35 @@ export function PromptEditor({
   }, [focusTrigger]);
 
   useEffect(() => {
-    if (!historyOpen && !templatesOpen && !settingsOpen) {
+    if (!historyOpen && !templatesOpen && !settingsOpen && !editingImage) {
       textareaRef.current?.focus();
     }
-  }, [focusTrigger, historyOpen, templatesOpen, settingsOpen]);
+  }, [focusTrigger, historyOpen, templatesOpen, settingsOpen, editingImage]);
+
+  useEffect(() => {
+    let active = true;
+    const resizeWindow = async () => {
+      try {
+        const { getCurrentWindow, LogicalSize } = await import(
+          "@tauri-apps/api/window"
+        );
+        if (!active) return;
+        const win = getCurrentWindow();
+        if (editingImage) {
+          await win.setSize(new LogicalSize(920, 620));
+        } else {
+          await win.setSize(new LogicalSize(680, 360));
+        }
+        await win.center();
+      } catch {
+        // Ignore outside Tauri runtime (e.g. unit tests / browser preview)
+      }
+    };
+    void resizeWindow();
+    return () => {
+      active = false;
+    };
+  }, [editingImage]);
 
   const charCount = text.length;
   const isEmpty = text.trim().length === 0;
@@ -269,6 +296,17 @@ export function PromptEditor({
     if (isBusy) return;
     setAttachedImages((prev) => prev.filter((img) => img.id !== id));
     setImageError(null);
+  };
+
+  const handleApplyAnnotation = (updatedDataUrl: string) => {
+    if (!editingImage) return;
+    const targetId = editingImage.id;
+    setAttachedImages((prev) =>
+      prev.map((img) =>
+        img.id === targetId ? { ...img, data_url: updatedDataUrl } : img
+      )
+    );
+    setEditingImage(null);
   };
 
   const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -418,6 +456,16 @@ export function PromptEditor({
       }
     }
   };
+
+  if (editingImage) {
+    return (
+      <ImageAnnotationModal
+        image={editingImage}
+        onApply={handleApplyAnnotation}
+        onCancel={() => setEditingImage(null)}
+      />
+    );
+  }
 
   if (settingsOpen) {
     return (
@@ -636,6 +684,7 @@ export function PromptEditor({
         images={attachedImages}
         disabled={isBusy}
         onRemove={handleRemoveImage}
+        onEdit={(img) => setEditingImage(img)}
       />
 
       <footer className="flex items-center justify-between gap-2">

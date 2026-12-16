@@ -19,9 +19,15 @@ export interface ImageStripProps {
   images: AttachedImage[];
   disabled: boolean;
   onRemove: (id: string) => void;
+  onEdit?: (image: AttachedImage) => void;
 }
 
-export function ImageStrip({ images, disabled, onRemove }: ImageStripProps) {
+export function ImageStrip({
+  images,
+  disabled,
+  onRemove,
+  onEdit,
+}: ImageStripProps) {
   if (images.length === 0) {
     return null;
   }
@@ -36,14 +42,23 @@ export function ImageStrip({ images, disabled, onRemove }: ImageStripProps) {
           key={img.id}
           className="relative flex shrink-0 items-center gap-1.5 rounded-md border bg-secondary/40 p-1 pr-6"
         >
-          <img
-            src={img.data_url}
-            alt={`添付画像 ${img.width}x${img.height}`}
-            className="h-10 w-10 rounded object-cover"
-          />
-          <span className="text-[11px] tabular-nums text-muted-foreground">
-            {img.width}×{img.height}
-          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={`画像を編集 ${img.width}x${img.height}`}
+            title="クリックして画像を編集（線・枠・テキスト・モザイク）"
+            onClick={() => onEdit?.(img)}
+            className="flex items-center gap-1.5 text-left disabled:opacity-50"
+          >
+            <img
+              src={img.data_url}
+              alt={`添付画像 ${img.width}x${img.height}`}
+              className="h-10 w-10 rounded object-cover"
+            />
+            <span className="text-[11px] tabular-nums text-muted-foreground">
+              {img.width}×{img.height}
+            </span>
+          </button>
           <button
             type="button"
             disabled={disabled}
