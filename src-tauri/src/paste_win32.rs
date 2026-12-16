@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::history::record_prompt_to_history;
+use crate::image_attach::MAX_ATTACHED_IMAGES;
 use crate::tray_hotkey::{hide_launcher_window, SharedAppState, TrayAndHotkeyState};
 
 pub const MAX_PROMPT_CHARS: usize = 100_000;
@@ -27,23 +28,58 @@ pub fn validate_prompt_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn take_staged_prompt_from_state(state: &mut TrayAndHotkeyState) -> Option<String> {
-    state.staged_prompt.take()
+pub fn take_staged_payload_from_state(
+    state: &mut TrayAndHotkeyState,
+) -> (Option<String>, Vec<String>) {
+    let text = state.staged_prompt.take();
+    let images = std::mem::take(&mut state.staged_images);
+    (text, images)
 }
 
-pub fn stage_prompt<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
-    if let Err(msg) = validate_prompt_text(text) {
+pub fn stage_prompt<R: Runtime>(
+    app: &AppHandle<R>,
+    text: &str,
+    images: Vec<String>,
+) -> PasteResult {
+    let has_text = !text.trim().is_empty();
+    if !has_text && images.is_empty() {
         return PasteResult {
             success: false,
             clipboard_copied: false,
-            error_message: Some(msg),
+            error_message: Some("プロンプトまたは画像を1つ以上入力してください。".to_string()),
+        };
+    }
+
+    if has_text {
+        if let Err(msg) = validate_prompt_text(text) {
+            return PasteResult {
+                success: false,
+                clipboard_copied: false,
+                error_message: Some(msg),
+            };
+        }
+    }
+
+    if images.len() > MAX_ATTACHED_IMAGES {
+        return PasteResult {
+            success: false,
+            clipboard_copied: false,
+            error_message: Some(format!(
+                "画像は最大{}枚まで添付できます。",
+                MAX_ATTACHED_IMAGES
+            )),
         };
     }
 
     if let Some(shared) = app.try_state::<SharedAppState>() {
         match shared.0.lock() {
             Ok(mut guard) => {
-                guard.staged_prompt = Some(text.to_string());
+                guard.staged_prompt = if has_text {
+                    Some(text.to_string())
+                } else {
+                    None
+                };
+                guard.staged_images = images;
             }
             Err(_) => {
                 return PasteResult {
@@ -55,7 +91,9 @@ pub fn stage_prompt<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
         }
     }
 
-    record_prompt_to_history(app, text);
+    if has_text {
+        record_prompt_to_history(app, text);
+    }
     hide_launcher_window(app);
     PasteResult {
         success: true,
@@ -65,36 +103,11 @@ pub fn stage_prompt<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
 }
 
 #[cfg(target_os = "windows")]
-pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
-    use std::thread;
-    use std::time::Duration;
+fn send_ctrl_v_sequence(release_alt_first: bool) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
         VK_CONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_V,
     };
-
-    let staged = app.try_state::<SharedAppState>().and_then(|s| {
-        s.0.lock()
-            .ok()
-            .and_then(|mut g| take_staged_prompt_from_state(&mut g))
-    });
-
-    let Some(text) = staged else {
-        return;
-    };
-
-    let mut clipboard = match arboard::Clipboard::new() {
-        Ok(cb) => cb,
-        Err(_) => return,
-    };
-
-    let original_clipboard = clipboard.get_text().ok();
-    if clipboard.set_text(text).is_err() {
-        return;
-    }
-
-    // Brief wait so user's Alt key release / target focus stabilizes
-    thread::sleep(Duration::from_millis(40));
 
     let make_key = |vk: VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -109,23 +122,76 @@ pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
         },
     };
 
-    // Release Alt keys from Ctrl+Alt+V before synthesizing Ctrl+V
-    let inputs = [
-        make_key(VK_MENU, KEYEVENTF_KEYUP),
-        make_key(VK_LMENU, KEYEVENTF_KEYUP),
-        make_key(VK_RMENU, KEYEVENTF_KEYUP),
-        make_key(VK_CONTROL, Default::default()),
-        make_key(VK_V, Default::default()),
-        make_key(VK_V, KEYEVENTF_KEYUP),
-        make_key(VK_CONTROL, KEYEVENTF_KEYUP),
-    ];
+    let mut inputs = Vec::with_capacity(7);
+    if release_alt_first {
+        inputs.push(make_key(VK_MENU, KEYEVENTF_KEYUP));
+        inputs.push(make_key(VK_LMENU, KEYEVENTF_KEYUP));
+        inputs.push(make_key(VK_RMENU, KEYEVENTF_KEYUP));
+    }
+    inputs.push(make_key(VK_CONTROL, Default::default()));
+    inputs.push(make_key(VK_V, Default::default()));
+    inputs.push(make_key(VK_V, KEYEVENTF_KEYUP));
+    inputs.push(make_key(VK_CONTROL, KEYEVENTF_KEYUP));
 
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    if sent == inputs.len() as u32 {
-        thread::sleep(Duration::from_millis(140));
-        if let Some(orig) = original_clipboard {
-            let _ = clipboard.set_text(orig);
+    sent == inputs.len() as u32
+}
+
+#[cfg(target_os = "windows")]
+pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
+    use crate::image_attach::decode_png_data_url_to_rgba;
+    use std::borrow::Cow;
+    use std::thread;
+    use std::time::Duration;
+
+    let (staged_text, staged_images) = app
+        .try_state::<SharedAppState>()
+        .and_then(|s| {
+            s.0.lock()
+                .ok()
+                .map(|mut g| take_staged_payload_from_state(&mut g))
+        })
+        .unwrap_or((None, Vec::new()));
+
+    if staged_text.is_none() && staged_images.is_empty() {
+        return;
+    }
+
+    let mut clipboard = match arboard::Clipboard::new() {
+        Ok(cb) => cb,
+        Err(_) => return,
+    };
+
+    let original_clipboard = clipboard.get_text().ok();
+    let mut alt_released = false;
+
+    if let Some(text) = staged_text {
+        if clipboard.set_text(text).is_ok() {
+            thread::sleep(Duration::from_millis(40));
+            let _ = send_ctrl_v_sequence(true);
+            alt_released = true;
+            thread::sleep(Duration::from_millis(160));
         }
+    }
+
+    for data_url in staged_images {
+        if let Ok((width, height, rgba)) = decode_png_data_url_to_rgba(&data_url) {
+            let img_data = arboard::ImageData {
+                width,
+                height,
+                bytes: Cow::Owned(rgba),
+            };
+            if clipboard.set_image(img_data).is_ok() {
+                thread::sleep(Duration::from_millis(60));
+                let _ = send_ctrl_v_sequence(!alt_released);
+                alt_released = true;
+                thread::sleep(Duration::from_millis(220));
+            }
+        }
+    }
+
+    if let Some(orig) = original_clipboard {
+        let _ = clipboard.set_text(orig);
     }
 }
 
@@ -133,7 +199,7 @@ pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
 pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
     if let Some(shared) = app.try_state::<SharedAppState>() {
         if let Ok(mut guard) = shared.0.lock() {
-            let _ = take_staged_prompt_from_state(&mut guard);
+            let _ = take_staged_payload_from_state(&mut guard);
         }
     }
 }
@@ -163,16 +229,19 @@ mod tests {
     }
 
     #[test]
-    fn staged_prompt_is_cleared_after_single_take() {
+    fn staged_payload_is_cleared_after_single_take() {
         let mut state = TrayAndHotkeyState {
             staged_prompt: Some("Prompt to paste".to_string()),
+            staged_images: vec!["data:image/png;base64,abc".to_string()],
             ..Default::default()
         };
 
-        assert_eq!(
-            take_staged_prompt_from_state(&mut state),
-            Some("Prompt to paste".to_string())
-        );
-        assert_eq!(take_staged_prompt_from_state(&mut state), None);
+        let (text, images) = take_staged_payload_from_state(&mut state);
+        assert_eq!(text, Some("Prompt to paste".to_string()));
+        assert_eq!(images, vec!["data:image/png;base64,abc".to_string()]);
+
+        let (text2, images2) = take_staged_payload_from_state(&mut state);
+        assert_eq!(text2, None);
+        assert!(images2.is_empty());
     }
 }

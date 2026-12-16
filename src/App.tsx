@@ -5,6 +5,7 @@ import {
   AppSettings,
   DEFAULT_APP_SETTINGS,
 } from "@/features/app-settings/SettingsPanel";
+import { ImageActionResult } from "@/features/image-attach/ImageStrip";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
@@ -126,13 +127,22 @@ export function App() {
     refreshSettings,
   ]);
 
-  const handlePaste = async (text: string) => {
-    const result = await invoke<PasteResult>("paste_prompt", { text });
+  const handlePaste = async (text: string, images?: string[]) => {
+    const result = await invoke<PasteResult>("paste_prompt", {
+      text,
+      images: images ?? [],
+    });
     if (result.success) {
       void refreshHistory();
     }
     return result;
   };
+
+  const handlePasteImage = () =>
+    invoke<ImageActionResult>("paste_clipboard_image");
+
+  const handleCaptureScreenshot = () =>
+    invoke<ImageActionResult>("capture_screenshot_image");
 
   const handleHide = () => invoke<void>("hide_launcher");
 
@@ -250,6 +260,8 @@ export function App() {
       openSettingsTrigger={openSettingsTrigger}
       onOpenSettings={refreshSettings}
       onSaveSettings={handleSaveSettings}
+      onPasteImage={handlePasteImage}
+      onCaptureScreenshot={handleCaptureScreenshot}
     />
   );
 }

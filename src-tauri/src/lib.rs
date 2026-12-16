@@ -1,4 +1,5 @@
 mod history;
+mod image_attach;
 mod paste_win32;
 mod settings;
 mod templates;
@@ -8,6 +9,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, State, WindowEvent};
 
 use history::{clear_history, delete_history_item, get_history_store, PromptHistoryStore};
+use image_attach::{capture_screenshot, paste_image_from_clipboard, ImageActionResult};
 use paste_win32::{stage_prompt, PasteResult};
 use settings::{load_app_settings, save_and_apply_settings, AppSettings};
 use templates::{
@@ -29,8 +31,27 @@ fn hide_launcher<R: Runtime>(app: AppHandle<R>) {
 }
 
 #[tauri::command]
-fn paste_prompt<R: Runtime>(app: AppHandle<R>, text: String) -> PasteResult {
-    stage_prompt(&app, &text)
+fn paste_prompt<R: Runtime>(
+    app: AppHandle<R>,
+    text: String,
+    images: Option<Vec<String>>,
+) -> PasteResult {
+    stage_prompt(&app, &text, images.unwrap_or_default())
+}
+
+#[tauri::command]
+fn paste_clipboard_image() -> ImageActionResult {
+    paste_image_from_clipboard()
+}
+
+#[tauri::command]
+async fn capture_screenshot_image<R: Runtime>(app: AppHandle<R>) -> ImageActionResult {
+    tauri::async_runtime::spawn_blocking(move || capture_screenshot(&app))
+        .await
+        .unwrap_or_else(|err| ImageActionResult {
+            image: None,
+            error_message: Some(format!("キャプチャ処理が中断されました: {}", err)),
+        })
 }
 
 #[tauri::command]
@@ -104,7 +125,9 @@ pub fn run() {
             upsert_prompt_template,
             delete_prompt_template,
             get_app_settings,
-            save_app_settings
+            save_app_settings,
+            paste_clipboard_image,
+            capture_screenshot_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptMaker");

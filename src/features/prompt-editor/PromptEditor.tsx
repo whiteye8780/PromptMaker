@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Code2, List, Quote, Redo2, Settings, Undo2 } from "lucide-react";
+import {
+  Code2,
+  ImagePlus,
+  List,
+  Quote,
+  Redo2,
+  Scissors,
+  Settings,
+  Undo2,
+} from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,6 +17,12 @@ import {
   DEFAULT_APP_SETTINGS,
   SettingsPanel,
 } from "@/features/app-settings/SettingsPanel";
+import {
+  AttachedImage,
+  ImageActionResult,
+  ImageStrip,
+  MAX_ATTACHED_IMAGES,
+} from "@/features/image-attach/ImageStrip";
 import {
   HistoryPanel,
   PromptHistoryItem,
@@ -32,7 +47,7 @@ export interface PasteResult {
 }
 
 export interface PromptEditorProps {
-  onPaste: (text: string) => Promise<PasteResult>;
+  onPaste: (text: string, images?: string[]) => Promise<PasteResult>;
   onHide: () => Promise<void>;
   hotkeyError?: string | null;
   focusTrigger?: number;
@@ -58,6 +73,8 @@ export interface PromptEditorProps {
   openSettingsTrigger?: number;
   onOpenSettings?: () => Promise<void> | void;
   onSaveSettings?: (settings: AppSettings) => Promise<boolean> | boolean;
+  onPasteImage?: () => Promise<ImageActionResult>;
+  onCaptureScreenshot?: () => Promise<ImageActionResult>;
 }
 
 export function PromptEditor({
@@ -83,10 +100,15 @@ export function PromptEditor({
   openSettingsTrigger = 0,
   onOpenSettings,
   onSaveSettings,
+  onPasteImage,
+  onCaptureScreenshot,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
   const [redoStack, setRedoStack] = useState<string[]>([]);
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
+  const [capturingImage, setCapturingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "pasting" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
@@ -117,10 +139,14 @@ export function PromptEditor({
   const isEmpty = text.trim().length === 0;
   const isOverLimit = charCount > MAX_PROMPT_CHARS;
   const isPasting = status === "pasting";
-  const canConfirm = !isEmpty && !isOverLimit && !isPasting;
-  const canFormat = !isEmpty && !isPasting;
-  const canUndo = undoStack.length > 0 && !isPasting;
-  const canRedo = redoStack.length > 0 && !isPasting;
+  const isBusy = isPasting || capturingImage;
+  const canConfirm =
+    (!isEmpty || attachedImages.length > 0) && !isOverLimit && !isBusy;
+  const canFormat = !isEmpty && !isBusy;
+  const canUndo = undoStack.length > 0 && !isBusy;
+  const canRedo = redoStack.length > 0 && !isBusy;
+  const canAttachImage =
+    attachedImages.length < MAX_ATTACHED_IMAGES && !isBusy;
 
   const commitTextChange = (nextText: string) => {
     if (nextText === text) return;
@@ -186,15 +212,86 @@ export function PromptEditor({
     });
   };
 
+  const handlePasteImageAction = async () => {
+    if (!canAttachImage || !onPasteImage) {
+      if (attachedImages.length >= MAX_ATTACHED_IMAGES) {
+        setImageError(`画像は最大${MAX_ATTACHED_IMAGES}枚まで添付できます。`);
+      }
+      return;
+    }
+    setImageError(null);
+    const res = await onPasteImage();
+    if (res.error_message) {
+      setImageError(res.error_message);
+      return;
+    }
+    if (res.image) {
+      const capturedImg = res.image;
+      setAttachedImages((prev) =>
+        prev.length >= MAX_ATTACHED_IMAGES ? prev : [...prev, capturedImg]
+      );
+    }
+  };
+
+  const handleCaptureScreenshotAction = async () => {
+    if (!canAttachImage || !onCaptureScreenshot) {
+      if (attachedImages.length >= MAX_ATTACHED_IMAGES) {
+        setImageError(`画像は最大${MAX_ATTACHED_IMAGES}枚まで添付できます。`);
+      }
+      return;
+    }
+    setImageError(null);
+    setCapturingImage(true);
+    try {
+      const res = await onCaptureScreenshot();
+      if (res.error_message) {
+        setImageError(res.error_message);
+        return;
+      }
+      if (res.image) {
+        const capturedImg = res.image;
+        setAttachedImages((prev) =>
+          prev.length >= MAX_ATTACHED_IMAGES ? prev : [...prev, capturedImg]
+        );
+      }
+    } finally {
+      setCapturingImage(false);
+    }
+  };
+
+  const handleRemoveImage = (id: string) => {
+    if (isBusy) return;
+    setAttachedImages((prev) => prev.filter((img) => img.id !== id));
+    setImageError(null);
+  };
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items || !onPasteImage) return;
+    const hasImage = Array.from(items).some((item) =>
+      item.type.startsWith("image/")
+    );
+    if (hasImage) {
+      e.preventDefault();
+      void handlePasteImageAction();
+    }
+  };
+
   const handleConfirm = async () => {
     if (!canConfirm) return;
     setStatus("pasting");
     setErrorMessage(null);
     setFormatError(null);
+    setImageError(null);
     try {
-      const result = await onPaste(text);
+      const imageUrls = attachedImages.map((img) => img.data_url);
+      const result =
+        imageUrls.length > 0
+          ? await onPaste(text, imageUrls)
+          : await onPaste(text);
       if (result.success) {
         setText("");
+        setAttachedImages([]);
         setUndoStack([]);
         setRedoStack([]);
         setStatus("idle");
@@ -216,13 +313,15 @@ export function PromptEditor({
   };
 
   const handleCancel = async () => {
-    if (isPasting) return;
+    if (isBusy) return;
     await onHide();
   };
 
   const handleClear = () => {
-    if (isPasting || text.length === 0) return;
+    if (isBusy || (text.length === 0 && attachedImages.length === 0)) return;
     commitTextChange("");
+    setAttachedImages([]);
+    setImageError(null);
     textareaRef.current?.focus();
   };
 
@@ -421,6 +520,31 @@ export function PromptEditor({
             >
               <Redo2 className="h-3.5 w-3.5" />
             </Button>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canAttachImage}
+              aria-label="クリップボード画像を添付"
+              title="クリップボード画像を添付 (最大4枚)"
+              onClick={() => void handlePasteImageAction()}
+            >
+              <ImagePlus className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canAttachImage}
+              aria-label="スクリーンショット撮影"
+              title="スクリーンショット撮影 (全画面/ウィンドウ/矩形)"
+              onClick={() => void handleCaptureScreenshotAction()}
+            >
+              <Scissors className="h-3.5 w-3.5" />
+            </Button>
           </div>
         </div>
 
@@ -476,6 +600,12 @@ export function PromptEditor({
         </Alert>
       )}
 
+      {imageError && (
+        <Alert variant="destructive" data-testid="image-error-banner">
+          {imageError}
+        </Alert>
+      )}
+
       {isOverLimit && (
         <Alert variant="destructive" data-testid="boundary-warning-banner">
           文字数上限（{MAX_PROMPT_CHARS.toLocaleString()}文字）を超えています。
@@ -490,9 +620,16 @@ export function PromptEditor({
           "ここにプロンプトを入力してください...\n（Enter で改行 / Ctrl+Enter で確定 → 貼付先で Ctrl+Alt+V で貼付）"
         }
         value={text}
-        readOnly={isPasting}
+        readOnly={isBusy}
         onChange={(e) => commitTextChange(e.target.value)}
+        onPaste={handleTextareaPaste}
         onKeyDown={handleKeyDown}
+      />
+
+      <ImageStrip
+        images={attachedImages}
+        disabled={isBusy}
+        onRemove={handleRemoveImage}
       />
 
       <footer className="flex items-center justify-between gap-2">
@@ -511,7 +648,7 @@ export function PromptEditor({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={text.length === 0 || isPasting}
+            disabled={(text.length === 0 && attachedImages.length === 0) || isBusy}
             onClick={handleClear}
           >
             クリア
@@ -520,7 +657,7 @@ export function PromptEditor({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={isPasting}
+            disabled={isBusy}
             onClick={() => void handleCancel()}
           >
             キャンセル (Esc)

@@ -23,6 +23,8 @@ pub struct TrayAndHotkeyState {
     pub error_message: Option<String>,
     #[serde(skip)]
     pub staged_prompt: Option<String>,
+    #[serde(skip)]
+    pub staged_images: Vec<String>,
 }
 
 impl Default for TrayAndHotkeyState {
@@ -35,6 +37,7 @@ impl Default for TrayAndHotkeyState {
             paste_hotkey_registered: false,
             error_message: None,
             staged_prompt: None,
+            staged_images: Vec::new(),
         }
     }
 }

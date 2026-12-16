@@ -1,0 +1,49 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    AttachedImage:
+      type: object
+      required:
+        - id
+        - width
+        - height
+        - data_url
+        - byte_size
+      properties:
+        id:
+          type: string
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+        data_url:
+          type: string
+        byte_size:
+          type: integer
+          minimum: 1
+    ImageAttachmentState:
+      type: object
+      required:
+        - images
+        - max_images
+        - capturing
+      properties:
+        images:
+          type: array
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/AttachedImage"
+        max_images:
+          type: integer
+          default: 4
+          minimum: 1
+          maximum: 4
+        capturing:
+          type: boolean
+          default: false
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500
