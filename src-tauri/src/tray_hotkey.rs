@@ -102,11 +102,13 @@ pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()
     tray_builder.build(app)?;
 
     let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let reg_result = app.global_shortcut().on_shortcut(shortcut, |app, _shortcut, event| {
-        if event.state() == ShortcutState::Pressed {
-            show_launcher(app, true);
-        }
-    });
+    let reg_result = app
+        .global_shortcut()
+        .on_shortcut(shortcut, |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                show_launcher(app, true);
+            }
+        });
 
     if let Some(shared) = app.try_state::<SharedAppState>() {
         if let Ok(mut guard) = shared.0.lock() {

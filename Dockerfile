@@ -25,5 +25,7 @@ RUN npm install
 
 COPY . .
 
-RUN npm test && npm run build
-RUN cargo test --manifest-path src-tauri/Cargo.toml
+RUN npm run lint && npm run typecheck && npm test && npm run build
+RUN cargo fmt --manifest-path src-tauri/Cargo.toml -- --check \
+    && cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings \
+    && cargo test --manifest-path src-tauri/Cargo.toml

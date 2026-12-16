@@ -11,11 +11,7 @@ use tray_hotkey::{
 
 #[tauri::command]
 fn get_hotkey_status(state: State<'_, SharedAppState>) -> TrayAndHotkeyState {
-    state
-        .0
-        .lock()
-        .map(|g| g.clone())
-        .unwrap_or_default()
+    state.0.lock().map(|g| g.clone()).unwrap_or_default()
 }
 
 #[tauri::command]

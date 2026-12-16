@@ -28,10 +28,10 @@ pub fn validate_prompt_text(text: &str) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
+    use crate::tray_hotkey::SharedAppState;
     use std::thread;
     use std::time::Duration;
     use tauri::Manager;
-    use crate::tray_hotkey::SharedAppState;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
