@@ -6,3 +6,4 @@
 - [x] **3. Prompt Templates (`prompt-templates`)**: 定型プロンプトの登録・編集・削除と変数差し込みによる雛形呼び出し機能
 - [x] **4. App Settings (`app-settings`)**: 起動/貼付ショートカットキーの変更、履歴保存上限件数の変更（デフォルト20件）、および Windows 起動時の自動起動（スタートアップ）設定機能
 - [x] **5. Image Attach & Screenshot (`image-attach`)**: クリップボード画像の貼付・簡易スクリーンショット取り込みと AI 入力欄への受け渡し機能
+- [ ] **6. Image Annotation Editor (`image-annotation`)**: 添付・キャプチャした画像に線・矢印・枠線・テキスト等を挿入できる ShareX 風の画像編集機能

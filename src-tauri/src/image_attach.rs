@@ -128,32 +128,114 @@ pub fn paste_image_from_clipboard() -> ImageActionResult {
 }
 
 #[cfg(target_os = "windows")]
+fn is_snipping_foreground() -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+
+    let hwnd = unsafe { GetForegroundWindow() };
+    if hwnd.0.is_null() {
+        return false;
+    }
+    let mut pid: u32 = 0;
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    if pid == 0 {
+        return false;
+    }
+    let Ok(handle) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+        return false;
+    };
+
+    let mut buf = [0u16; 260];
+    let mut len = buf.len() as u32;
+    let ok = unsafe {
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok()
+    };
+    unsafe {
+        let _ = CloseHandle(handle);
+    }
+    if !ok {
+        return false;
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
+    path.ends_with("screenclippinghost.exe") || path.ends_with("snippingtool.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn launch_ms_screenclip() -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let to_wide = |s: &str| -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    };
+    let verb = to_wide("open");
+    let file = to_wide("ms-screenclip:");
+
+    let hinst = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (hinst.0 as isize) <= 32 {
+        Err(format!(
+            "Windows キャプチャ機能の起動に失敗しました (code: {})",
+            hinst.0 as isize
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
-    use std::process::Command;
     use std::thread;
     use std::time::{Duration, Instant};
 
     let baseline = read_clipboard_image_raw().ok();
     hide_launcher_window(app);
-    thread::sleep(Duration::from_millis(160));
 
-    let launch_res = Command::new("explorer.exe").arg("ms-screenclip:").spawn();
-    if let Err(err) = launch_res {
+    if let Err(err) = launch_ms_screenclip() {
         show_launcher(app);
         return ImageActionResult {
             image: None,
-            error_message: Some(format!(
-                "Windows キャプチャ機能の起動に失敗しました: {}",
-                err
-            )),
+            error_message: Some(err),
         };
     }
 
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let start = Instant::now();
+    let launch_timeout = Duration::from_secs(4);
+    let total_timeout = Duration::from_secs(30);
+    let mut saw_snipping = false;
+    let mut snipping_exited_at: Option<Instant> = None;
     let mut captured: Option<AttachedImage> = None;
 
-    while Instant::now() < deadline {
-        thread::sleep(Duration::from_millis(250));
+    while start.elapsed() < total_timeout {
+        thread::sleep(Duration::from_millis(80));
+
         if let Ok(current) = read_clipboard_image_raw() {
             let changed = match &baseline {
                 None => true,
@@ -166,6 +248,19 @@ pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
                     break;
                 }
             }
+        }
+
+        if is_snipping_foreground() {
+            saw_snipping = true;
+            snipping_exited_at = None;
+        } else if saw_snipping {
+            // Snipping UI closed: allow brief grace period for clipboard write, then treat as canceled
+            let exited_at = *snipping_exited_at.get_or_insert_with(Instant::now);
+            if exited_at.elapsed() >= Duration::from_millis(350) {
+                break;
+            }
+        } else if start.elapsed() >= launch_timeout {
+            break;
         }
     }
 

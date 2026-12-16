@@ -130,6 +130,12 @@ export function PromptEditor({
   }, [openSettingsTrigger]);
 
   useEffect(() => {
+    if (focusTrigger > 0) {
+      setCapturingImage(false);
+    }
+  }, [focusTrigger]);
+
+  useEffect(() => {
     if (!historyOpen && !templatesOpen && !settingsOpen) {
       textareaRef.current?.focus();
     }
