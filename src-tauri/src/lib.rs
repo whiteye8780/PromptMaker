@@ -1,9 +1,11 @@
+mod history;
 mod paste_win32;
 mod tray_hotkey;
 
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, State, WindowEvent};
 
+use history::{clear_history, delete_history_item, get_history_store, PromptHistoryStore};
 use paste_win32::{stage_prompt, PasteResult};
 use tray_hotkey::{
     hide_launcher_window, setup_tray_and_hotkey, SharedAppState, TrayAndHotkeyState,
@@ -24,6 +26,21 @@ fn paste_prompt<R: Runtime>(app: AppHandle<R>, text: String) -> PasteResult {
     stage_prompt(&app, &text)
 }
 
+#[tauri::command]
+fn get_prompt_history<R: Runtime>(app: AppHandle<R>) -> PromptHistoryStore {
+    get_history_store(&app)
+}
+
+#[tauri::command]
+fn delete_prompt_history_item<R: Runtime>(app: AppHandle<R>, id: String) -> PromptHistoryStore {
+    delete_history_item(&app, &id)
+}
+
+#[tauri::command]
+fn clear_prompt_history<R: Runtime>(app: AppHandle<R>) -> PromptHistoryStore {
+    clear_history(&app)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -42,7 +59,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_hotkey_status,
             hide_launcher,
-            paste_prompt
+            paste_prompt,
+            get_prompt_history,
+            delete_prompt_history_item,
+            clear_prompt_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptMaker");

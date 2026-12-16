@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::history::record_prompt_to_history;
 use crate::tray_hotkey::{hide_launcher_window, SharedAppState, TrayAndHotkeyState};
 
 pub const MAX_PROMPT_CHARS: usize = 100_000;
@@ -54,6 +55,7 @@ pub fn stage_prompt<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
         }
     }
 
+    record_prompt_to_history(app, text);
     hide_launcher_window(app);
     PasteResult {
         success: true,

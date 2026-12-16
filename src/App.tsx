@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
+import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 
 interface TrayAndHotkeyState {
   shortcut: string;
@@ -12,9 +13,31 @@ interface TrayAndHotkeyState {
   error_message: string | null;
 }
 
+interface PromptHistoryStore {
+  max_items: number;
+  items: PromptHistoryItem[];
+  error_message: string | null;
+}
+
 export function App() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
+  const [historyItems, setHistoryItems] = useState<PromptHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const refreshHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    try {
+      const store = await invoke<PromptHistoryStore>("get_prompt_history");
+      setHistoryItems(store.items);
+      setHistoryError(store.error_message);
+    } catch {
+      // Ignore outside Tauri runtime (e.g. browser preview)
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     invoke<TrayAndHotkeyState>("get_hotkey_status")
@@ -27,22 +50,55 @@ export function App() {
         }
       })
       .catch(() => {
-        // Ignore outside Tauri runtime (e.g. browser preview)
+        // Ignore outside Tauri runtime
       });
+
+    void refreshHistory();
 
     const unlistenPromise = listen("launcher-shown", () => {
       setFocusTrigger((prev) => prev + 1);
+      void refreshHistory();
     });
 
     return () => {
       void unlistenPromise.then((unlisten) => unlisten());
     };
-  }, []);
+  }, [refreshHistory]);
 
-  const handlePaste = (text: string) =>
-    invoke<PasteResult>("paste_prompt", { text });
+  const handlePaste = async (text: string) => {
+    const result = await invoke<PasteResult>("paste_prompt", { text });
+    if (result.success) {
+      void refreshHistory();
+    }
+    return result;
+  };
 
   const handleHide = () => invoke<void>("hide_launcher");
+
+  const handleDeleteHistoryItem = async (id: string) => {
+    setHistoryLoading(true);
+    try {
+      const store = await invoke<PromptHistoryStore>(
+        "delete_prompt_history_item",
+        { id }
+      );
+      setHistoryItems(store.items);
+      setHistoryError(store.error_message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const store = await invoke<PromptHistoryStore>("clear_prompt_history");
+      setHistoryItems(store.items);
+      setHistoryError(store.error_message);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
 
   return (
     <PromptEditor
@@ -50,6 +106,12 @@ export function App() {
       onHide={handleHide}
       hotkeyError={hotkeyError}
       focusTrigger={focusTrigger}
+      historyItems={historyItems}
+      historyLoading={historyLoading}
+      historyError={historyError}
+      onOpenHistory={refreshHistory}
+      onDeleteHistoryItem={handleDeleteHistoryItem}
+      onClearHistory={handleClearHistory}
     />
   );
 }

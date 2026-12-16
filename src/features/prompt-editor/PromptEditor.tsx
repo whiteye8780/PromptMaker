@@ -2,6 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  HistoryPanel,
+  PromptHistoryItem,
+} from "@/features/prompt-history/HistoryPanel";
 import { cn } from "@/lib/utils";
 
 export const MAX_PROMPT_CHARS = 100_000;
@@ -17,6 +21,12 @@ export interface PromptEditorProps {
   onHide: () => Promise<void>;
   hotkeyError?: string | null;
   focusTrigger?: number;
+  historyItems?: PromptHistoryItem[];
+  historyLoading?: boolean;
+  historyError?: string | null;
+  onOpenHistory?: () => Promise<void> | void;
+  onDeleteHistoryItem?: (id: string) => Promise<void> | void;
+  onClearHistory?: () => Promise<void> | void;
 }
 
 export function PromptEditor({
@@ -24,15 +34,24 @@ export function PromptEditor({
   onHide,
   hotkeyError = null,
   focusTrigger = 0,
+  historyItems = [],
+  historyLoading = false,
+  historyError = null,
+  onOpenHistory,
+  onDeleteHistoryItem,
+  onClearHistory,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<"idle" | "pasting" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    textareaRef.current?.focus();
-  }, [focusTrigger]);
+    if (!historyOpen) {
+      textareaRef.current?.focus();
+    }
+  }, [focusTrigger, historyOpen]);
 
   const charCount = text.length;
   const isEmpty = text.trim().length === 0;
@@ -53,7 +72,7 @@ export function PromptEditor({
         setStatus("error");
         setErrorMessage(
           result.error_message ??
-            "自動貼り付けに失敗しました。クリップボードにコピー済みです（手動で Ctrl+V してください）"
+            "確定処理に失敗しました。入力内容は保持されています。"
         );
       }
     } catch (err) {
@@ -61,7 +80,7 @@ export function PromptEditor({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "自動貼り付け中に予期しないエラーが発生しました。"
+          : "確定処理中に予期しないエラーが発生しました。"
       );
     }
   };
@@ -81,6 +100,18 @@ export function PromptEditor({
     textareaRef.current?.focus();
   };
 
+  const handleOpenHistory = () => {
+    setHistoryOpen(true);
+    void onOpenHistory?.();
+  };
+
+  const handleSelectHistory = (selectedText: string) => {
+    setText(selectedText);
+    setStatus("idle");
+    setErrorMessage(null);
+    setHistoryOpen(false);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && e.ctrlKey) {
       e.preventDefault();
@@ -93,13 +124,38 @@ export function PromptEditor({
     }
   };
 
+  if (historyOpen) {
+    return (
+      <HistoryPanel
+        items={historyItems}
+        loading={historyLoading}
+        errorMessage={historyError}
+        onSelect={handleSelectHistory}
+        onDelete={(id) => void onDeleteHistoryItem?.(id)}
+        onClear={() => void onClearHistory?.()}
+        onClose={() => setHistoryOpen(false)}
+      />
+    );
+  }
+
   return (
     <div className="flex h-screen w-screen flex-col gap-2.5 bg-background p-4">
-      <header className="flex items-center justify-between">
+      <header className="flex items-center justify-between gap-2">
         <h1 className="text-sm font-semibold tracking-tight">PromptMaker</h1>
-        <span className="text-xs text-muted-foreground">
-          Enter: 改行 / Ctrl+Enter: 確定 / Ctrl+Alt+V: 貼付
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            Enter: 改行 / Ctrl+Enter: 確定 / Ctrl+Alt+V: 貼付
+          </span>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isPasting}
+            onClick={handleOpenHistory}
+          >
+            履歴 ({historyItems.length})
+          </Button>
+        </div>
       </header>
 
       {hotkeyError && (
