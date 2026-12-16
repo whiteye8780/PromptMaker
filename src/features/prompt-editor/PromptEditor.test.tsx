@@ -126,4 +126,40 @@ describe("PromptEditor (5 UI states & keybindings)", () => {
     expect(screen.getByTestId("boundary-warning-banner")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "入力確定 (Ctrl+Enter)" })).toBeDisabled();
   });
+
+  it("Text helpers: formats with icon buttons and supports Undo (Ctrl+Z) / Redo (Ctrl+Y)", async () => {
+    const user = userEvent.setup();
+    render(<PromptEditor onPaste={vi.fn()} onHide={vi.fn()} />);
+    const textarea = screen.getByLabelText("プロンプト入力欄");
+
+    expect(
+      screen.getByRole("button", { name: "コードブロック (Ctrl+Shift+K)" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "戻る (Ctrl+Z)" })).toBeDisabled();
+
+    await user.type(textarea, "error log");
+    await user.click(
+      screen.getByRole("button", { name: "コードブロック (Ctrl+Shift+K)" })
+    );
+    expect(textarea).toHaveValue("```\nerror log\n```");
+
+    fireEvent.keyDown(textarea, { key: "z", ctrlKey: true });
+    expect(textarea).toHaveValue("error log");
+    expect(screen.getByRole("button", { name: "先へ (Ctrl+Y)" })).toBeEnabled();
+
+    fireEvent.keyDown(textarea, { key: "y", ctrlKey: true });
+    expect(textarea).toHaveValue("```\nerror log\n```");
+  });
+
+  it("Text helpers: shows format error when formatting would exceed 100,000 chars", () => {
+    render(<PromptEditor onPaste={vi.fn()} onHide={vi.fn()} />);
+    const textarea = screen.getByLabelText("プロンプト入力欄");
+
+    const nearMax = "a".repeat(MAX_PROMPT_CHARS - 2);
+    fireEvent.change(textarea, { target: { value: nearMax } });
+    fireEvent.keyDown(textarea, { key: "k", ctrlKey: true, shiftKey: true });
+
+    expect(screen.getByTestId("format-error-banner")).toBeInTheDocument();
+    expect(textarea).toHaveValue(nearMax);
+  });
 });

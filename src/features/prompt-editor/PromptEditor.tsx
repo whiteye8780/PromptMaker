@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Code2, List, Quote, Redo2, Undo2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -6,6 +7,11 @@ import {
   HistoryPanel,
   PromptHistoryItem,
 } from "@/features/prompt-history/HistoryPanel";
+import {
+  applyTextFormat,
+  pushStack,
+  TextFormatAction,
+} from "@/features/text-helpers/formatters";
 import { cn } from "@/lib/utils";
 
 export const MAX_PROMPT_CHARS = 100_000;
@@ -42,8 +48,11 @@ export function PromptEditor({
   onClearHistory,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
+  const [undoStack, setUndoStack] = useState<string[]>([]);
+  const [redoStack, setRedoStack] = useState<string[]>([]);
   const [status, setStatus] = useState<"idle" | "pasting" | "error">("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [formatError, setFormatError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -58,15 +67,85 @@ export function PromptEditor({
   const isOverLimit = charCount > MAX_PROMPT_CHARS;
   const isPasting = status === "pasting";
   const canConfirm = !isEmpty && !isOverLimit && !isPasting;
+  const canFormat = !isEmpty && !isPasting;
+  const canUndo = undoStack.length > 0 && !isPasting;
+  const canRedo = redoStack.length > 0 && !isPasting;
+
+  const commitTextChange = (nextText: string) => {
+    if (nextText === text) return;
+    setUndoStack((prev) => pushStack(prev, text));
+    setRedoStack([]);
+    setText(nextText);
+    setFormatError(null);
+    if (status === "error") {
+      setStatus("idle");
+      setErrorMessage(null);
+    }
+  };
+
+  const handleUndo = () => {
+    if (!canUndo) return;
+    const previous = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => pushStack(prev, text));
+    setText(previous);
+    setFormatError(null);
+    textareaRef.current?.focus();
+  };
+
+  const handleRedo = () => {
+    if (!canRedo) return;
+    const next = redoStack[redoStack.length - 1];
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => pushStack(prev, text));
+    setText(next);
+    setFormatError(null);
+    textareaRef.current?.focus();
+  };
+
+  const handleFormat = (action: TextFormatAction) => {
+    if (!canFormat) return;
+    const el = textareaRef.current;
+    const selStart = el?.selectionStart ?? 0;
+    const selEnd = el?.selectionEnd ?? 0;
+    const outcome = applyTextFormat(
+      text,
+      selStart,
+      selEnd,
+      action,
+      MAX_PROMPT_CHARS
+    );
+
+    if (!outcome.ok) {
+      setFormatError(outcome.error);
+      return;
+    }
+
+    commitTextChange(outcome.text);
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        if (selStart !== selEnd) {
+          textareaRef.current.setSelectionRange(
+            outcome.selectionStart,
+            outcome.selectionEnd
+          );
+        }
+      }
+    });
+  };
 
   const handleConfirm = async () => {
     if (!canConfirm) return;
     setStatus("pasting");
     setErrorMessage(null);
+    setFormatError(null);
     try {
       const result = await onPaste(text);
       if (result.success) {
         setText("");
+        setUndoStack([]);
+        setRedoStack([]);
         setStatus("idle");
       } else {
         setStatus("error");
@@ -92,11 +171,7 @@ export function PromptEditor({
 
   const handleClear = () => {
     if (isPasting || text.length === 0) return;
-    setText("");
-    if (status === "error") {
-      setStatus("idle");
-      setErrorMessage(null);
-    }
+    commitTextChange("");
     textareaRef.current?.focus();
   };
 
@@ -106,9 +181,7 @@ export function PromptEditor({
   };
 
   const handleSelectHistory = (selectedText: string) => {
-    setText(selectedText);
-    setStatus("idle");
-    setErrorMessage(null);
+    commitTextChange(selectedText);
     setHistoryOpen(false);
   };
 
@@ -121,6 +194,34 @@ export function PromptEditor({
     if (e.key === "Escape") {
       e.preventDefault();
       void handleCancel();
+      return;
+    }
+    if (e.ctrlKey && !e.altKey) {
+      const key = e.key.toLowerCase();
+      if (e.shiftKey && key === "k") {
+        e.preventDefault();
+        handleFormat("code_block");
+        return;
+      }
+      if (e.shiftKey && key === "q") {
+        e.preventDefault();
+        handleFormat("quote");
+        return;
+      }
+      if (e.shiftKey && key === "l") {
+        e.preventDefault();
+        handleFormat("bullet_list");
+        return;
+      }
+      if (!e.shiftKey && key === "z") {
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
+      if ((!e.shiftKey && key === "y") || (e.shiftKey && key === "z")) {
+        e.preventDefault();
+        handleRedo();
+      }
     }
   };
 
@@ -141,21 +242,82 @@ export function PromptEditor({
   return (
     <div className="flex h-screen w-screen flex-col gap-2.5 bg-background p-4">
       <header className="flex items-center justify-between gap-2">
-        <h1 className="text-sm font-semibold tracking-tight">PromptMaker</h1>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">
-            Enter: 改行 / Ctrl+Enter: 確定 / Ctrl+Alt+V: 貼付
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={isPasting}
-            onClick={handleOpenHistory}
-          >
-            履歴 ({historyItems.length})
-          </Button>
+          <h1 className="text-sm font-semibold tracking-tight">PromptMaker</h1>
+          <div className="flex items-center gap-0.5 border-l pl-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canFormat}
+              aria-label="コードブロック (Ctrl+Shift+K)"
+              title="コードブロック (Ctrl+Shift+K)"
+              onClick={() => handleFormat("code_block")}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canFormat}
+              aria-label="引用 (Ctrl+Shift+Q)"
+              title="引用 (Ctrl+Shift+Q)"
+              onClick={() => handleFormat("quote")}
+            >
+              <Quote className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canFormat}
+              aria-label="箇条書き (Ctrl+Shift+L)"
+              title="箇条書き (Ctrl+Shift+L)"
+              onClick={() => handleFormat("bullet_list")}
+            >
+              <List className="h-3.5 w-3.5" />
+            </Button>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canUndo}
+              aria-label="戻る (Ctrl+Z)"
+              title="戻る (Ctrl+Z)"
+              onClick={handleUndo}
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 px-0"
+              disabled={!canRedo}
+              aria-label="先へ (Ctrl+Y)"
+              title="先へ (Ctrl+Y)"
+              onClick={handleRedo}
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={isPasting}
+          onClick={handleOpenHistory}
+        >
+          履歴 ({historyItems.length})
+        </Button>
       </header>
 
       {hotkeyError && (
@@ -167,6 +329,12 @@ export function PromptEditor({
       {status === "error" && errorMessage && (
         <Alert variant="destructive" data-testid="paste-error-banner">
           {errorMessage}
+        </Alert>
+      )}
+
+      {formatError && (
+        <Alert variant="destructive" data-testid="format-error-banner">
+          {formatError}
         </Alert>
       )}
 
@@ -185,13 +353,7 @@ export function PromptEditor({
         }
         value={text}
         readOnly={isPasting}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (status === "error") {
-            setStatus("idle");
-            setErrorMessage(null);
-          }
-        }}
+        onChange={(e) => commitTextChange(e.target.value)}
         onKeyDown={handleKeyDown}
       />
 

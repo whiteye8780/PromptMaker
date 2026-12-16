@@ -1,0 +1,37 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    TextFormatAction:
+      type: string
+      enum:
+        - code_block
+        - quote
+        - bullet_list
+    EditorHistoryState:
+      type: object
+      required:
+        - undo_depth
+        - redo_depth
+        - can_undo
+        - can_redo
+      properties:
+        undo_depth:
+          type: integer
+          minimum: 0
+          maximum: 50
+          default: 0
+        redo_depth:
+          type: integer
+          minimum: 0
+          maximum: 50
+          default: 0
+        can_undo:
+          type: boolean
+          default: false
+        can_redo:
+          type: boolean
+          default: false
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500
