@@ -1,0 +1,60 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    PromptDraft:
+      type: object
+      required:
+        - text
+        - char_count
+        - max_chars
+        - status
+      properties:
+        text:
+          type: string
+          maxLength: 100000
+          default: ""
+        char_count:
+          type: integer
+          minimum: 0
+          maximum: 100000
+          default: 0
+        max_chars:
+          type: integer
+          default: 100000
+        status:
+          type: string
+          enum:
+            - idle
+            - pasting
+            - error
+          default: idle
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500
+    PasteRequest:
+      type: object
+      required:
+        - text
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 100000
+        previous_window_handle:
+          type: integer
+          format: int64
+          nullable: true
+    PasteResult:
+      type: object
+      required:
+        - success
+        - clipboard_copied
+      properties:
+        success:
+          type: boolean
+        clipboard_copied:
+          type: boolean
+        error_message:
+          type: string
+          nullable: true
