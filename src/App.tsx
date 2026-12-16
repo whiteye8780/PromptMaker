@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+  AppSettings,
+  DEFAULT_APP_SETTINGS,
+} from "@/features/app-settings/SettingsPanel";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
@@ -28,6 +32,7 @@ interface PromptTemplateStore {
 export function App() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
+  const [openSettingsTrigger, setOpenSettingsTrigger] = useState(0);
 
   const [historyItems, setHistoryItems] = useState<PromptHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -37,6 +42,27 @@ export function App() {
   const [templateLoading, setTemplateLoading] = useState(false);
   const [templateError, setTemplateError] = useState<string | null>(null);
 
+  const [appSettings, setAppSettings] =
+    useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  const refreshHotkeyStatus = useCallback(async () => {
+    try {
+      const state = await invoke<TrayAndHotkeyState>("get_hotkey_status");
+      if (
+        (!state.hotkey_registered || !state.paste_hotkey_registered) &&
+        state.error_message
+      ) {
+        setHotkeyError(state.error_message);
+      } else {
+        setHotkeyError(null);
+      }
+    } catch {
+      // Ignore outside Tauri runtime
+    }
+  }, []);
+
   const refreshHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
@@ -44,7 +70,7 @@ export function App() {
       setHistoryItems(store.items);
       setHistoryError(store.error_message);
     } catch {
-      // Ignore outside Tauri runtime (e.g. browser preview)
+      // Ignore outside Tauri runtime
     } finally {
       setHistoryLoading(false);
     }
@@ -63,32 +89,42 @@ export function App() {
     }
   }, []);
 
-  useEffect(() => {
-    invoke<TrayAndHotkeyState>("get_hotkey_status")
-      .then((state) => {
-        if (
-          (!state.hotkey_registered || !state.paste_hotkey_registered) &&
-          state.error_message
-        ) {
-          setHotkeyError(state.error_message);
-        }
-      })
-      .catch(() => {
-        // Ignore outside Tauri runtime
-      });
+  const refreshSettings = useCallback(async () => {
+    try {
+      const loaded = await invoke<AppSettings>("get_app_settings");
+      setAppSettings(loaded);
+      setSettingsError(loaded.error_message ?? null);
+    } catch {
+      // Ignore outside Tauri runtime
+    }
+  }, []);
 
+  useEffect(() => {
+    void refreshHotkeyStatus();
     void refreshHistory();
     void refreshTemplates();
+    void refreshSettings();
 
-    const unlistenPromise = listen("launcher-shown", () => {
+    const unlistenShown = listen("launcher-shown", () => {
       setFocusTrigger((prev) => prev + 1);
       void refreshHistory();
     });
 
+    const unlistenOpenSettings = listen("open-settings", () => {
+      void refreshSettings();
+      setOpenSettingsTrigger((prev) => prev + 1);
+    });
+
     return () => {
-      void unlistenPromise.then((unlisten) => unlisten());
+      void unlistenShown.then((u) => u());
+      void unlistenOpenSettings.then((u) => u());
     };
-  }, [refreshHistory, refreshTemplates]);
+  }, [
+    refreshHotkeyStatus,
+    refreshHistory,
+    refreshTemplates,
+    refreshSettings,
+  ]);
 
   const handlePaste = async (text: string) => {
     const result = await invoke<PasteResult>("paste_prompt", { text });
@@ -163,6 +199,33 @@ export function App() {
     }
   };
 
+  const handleSaveSettings = async (
+    nextSettings: AppSettings
+  ): Promise<boolean> => {
+    setSettingsSaving(true);
+    setSettingsError(null);
+    try {
+      const saved = await invoke<AppSettings>("save_app_settings", {
+        settings: nextSettings,
+      });
+      if (saved.error_message) {
+        setSettingsError(saved.error_message);
+        return false;
+      }
+      setAppSettings(saved);
+      void refreshHotkeyStatus();
+      void refreshHistory();
+      return true;
+    } catch (err) {
+      setSettingsError(
+        err instanceof Error ? err.message : "設定の保存に失敗しました。"
+      );
+      return false;
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   return (
     <PromptEditor
       onPaste={handlePaste}
@@ -181,6 +244,12 @@ export function App() {
       onOpenTemplates={refreshTemplates}
       onSaveTemplate={handleSaveTemplate}
       onDeleteTemplate={handleDeleteTemplate}
+      appSettings={appSettings}
+      settingsSaving={settingsSaving}
+      settingsError={settingsError}
+      openSettingsTrigger={openSettingsTrigger}
+      onOpenSettings={refreshSettings}
+      onSaveSettings={handleSaveSettings}
     />
   );
 }

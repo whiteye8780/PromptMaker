@@ -196,6 +196,17 @@ pub fn clear_history<R: Runtime>(app: &AppHandle<R>) -> PromptHistoryStore {
     store
 }
 
+pub fn update_history_max_items<R: Runtime>(
+    app: &AppHandle<R>,
+    max_items: usize,
+) -> Result<(), String> {
+    let path = resolve_history_path(app)?;
+    let mut store = load_store_from_path(&path);
+    store.max_items = clamp_max_items(max_items);
+    store.items.truncate(store.max_items);
+    save_store_to_path(&path, &store)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,9 +5,10 @@ use tauri::{
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, Runtime,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::paste_win32::paste_staged_prompt;
+use crate::settings::{load_app_settings, parse_shortcut_str};
 
 pub const DEFAULT_SHORTCUT_LABEL: &str = "Ctrl+Shift+Space";
 pub const PASTE_SHORTCUT_LABEL: &str = "Ctrl+Alt+V";
@@ -66,16 +67,92 @@ pub fn hide_launcher_window<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+pub fn register_shortcuts_from_settings<R: Runtime>(
+    app: &AppHandle<R>,
+    summon_label: &str,
+    paste_label: &str,
+) -> Result<(), String> {
+    let summon_shortcut = parse_shortcut_str(summon_label)?;
+    let paste_shortcut = parse_shortcut_str(paste_label)?;
+
+    let _ = app.global_shortcut().unregister_all();
+
+    let summon_result =
+        app.global_shortcut()
+            .on_shortcut(summon_shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    show_launcher(app);
+                }
+            });
+
+    let paste_result =
+        app.global_shortcut()
+            .on_shortcut(paste_shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    paste_staged_prompt(app);
+                }
+            });
+
+    let mut errors = Vec::new();
+    let summon_ok = match summon_result {
+        Ok(()) => true,
+        Err(err) => {
+            errors.push(format!("{} ({})", summon_label, err));
+            false
+        }
+    };
+    let paste_ok = match paste_result {
+        Ok(()) => true,
+        Err(err) => {
+            errors.push(format!("{} ({})", paste_label, err));
+            false
+        }
+    };
+
+    if let Some(shared) = app.try_state::<SharedAppState>() {
+        if let Ok(mut guard) = shared.0.lock() {
+            guard.shortcut = summon_label.to_string();
+            guard.paste_shortcut = paste_label.to_string();
+            guard.hotkey_registered = summon_ok;
+            guard.paste_hotkey_registered = paste_ok;
+            guard.error_message = if errors.is_empty() {
+                None
+            } else {
+                Some(format!(
+                    "グローバルショートカットの登録に失敗しました: {}",
+                    errors.join(", ")
+                ))
+            };
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "ショートカットの登録に失敗しました: {}",
+            errors.join(", ")
+        ))
+    }
+}
+
 pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let open_item = MenuItem::with_id(app, "open", "開く", true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", "設定", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &settings_item, &quit_item])?;
+
+    let saved = load_app_settings(app);
 
     let mut tray_builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("PromptMaker (開く: Ctrl+Shift+Space / 貼付: Ctrl+Alt+V)")
+        .tooltip("PromptMaker")
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_launcher(app),
+            "settings" => {
+                show_launcher(app);
+                let _ = app.emit("open-settings", ());
+            }
             "quit" => {
                 let _ = app.global_shortcut().unregister_all();
                 app.exit(0);
@@ -88,51 +165,7 @@ pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()
     }
     tray_builder.build(app)?;
 
-    let summon_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let summon_result =
-        app.global_shortcut()
-            .on_shortcut(summon_shortcut, |app, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    show_launcher(app);
-                }
-            });
-
-    let paste_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyV);
-    let paste_result =
-        app.global_shortcut()
-            .on_shortcut(paste_shortcut, |app, _shortcut, event| {
-                if event.state() == ShortcutState::Pressed {
-                    paste_staged_prompt(app);
-                }
-            });
-
-    if let Some(shared) = app.try_state::<SharedAppState>() {
-        if let Ok(mut guard) = shared.0.lock() {
-            let mut errors = Vec::new();
-            match summon_result {
-                Ok(()) => guard.hotkey_registered = true,
-                Err(err) => {
-                    guard.hotkey_registered = false;
-                    errors.push(format!("{} ({})", DEFAULT_SHORTCUT_LABEL, err));
-                }
-            }
-            match paste_result {
-                Ok(()) => guard.paste_hotkey_registered = true,
-                Err(err) => {
-                    guard.paste_hotkey_registered = false;
-                    errors.push(format!("{} ({})", PASTE_SHORTCUT_LABEL, err));
-                }
-            }
-            if errors.is_empty() {
-                guard.error_message = None;
-            } else {
-                guard.error_message = Some(format!(
-                    "グローバルショートカットの登録に失敗しました: {}",
-                    errors.join(", ")
-                ));
-            }
-        }
-    }
+    let _ = register_shortcuts_from_settings(app, &saved.summon_shortcut, &saved.paste_shortcut);
 
     Ok(())
 }

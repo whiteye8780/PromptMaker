@@ -1,8 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Code2, List, Quote, Redo2, Undo2 } from "lucide-react";
+import { Code2, List, Quote, Redo2, Settings, Undo2 } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AppSettings,
+  DEFAULT_APP_SETTINGS,
+  SettingsPanel,
+} from "@/features/app-settings/SettingsPanel";
 import {
   HistoryPanel,
   PromptHistoryItem,
@@ -47,6 +52,12 @@ export interface PromptEditorProps {
     content: string
   ) => Promise<boolean> | boolean;
   onDeleteTemplate?: (id: string) => Promise<void> | void;
+  appSettings?: AppSettings;
+  settingsSaving?: boolean;
+  settingsError?: string | null;
+  openSettingsTrigger?: number;
+  onOpenSettings?: () => Promise<void> | void;
+  onSaveSettings?: (settings: AppSettings) => Promise<boolean> | boolean;
 }
 
 export function PromptEditor({
@@ -66,6 +77,12 @@ export function PromptEditor({
   onOpenTemplates,
   onSaveTemplate,
   onDeleteTemplate,
+  appSettings = DEFAULT_APP_SETTINGS,
+  settingsSaving = false,
+  settingsError = null,
+  openSettingsTrigger = 0,
+  onOpenSettings,
+  onSaveSettings,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
@@ -75,6 +92,7 @@ export function PromptEditor({
   const [formatError, setFormatError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [cursorRange, setCursorRange] = useState<{ start: number; end: number }>({
     start: 0,
     end: 0,
@@ -82,10 +100,18 @@ export function PromptEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!historyOpen && !templatesOpen) {
+    if (openSettingsTrigger > 0) {
+      setHistoryOpen(false);
+      setTemplatesOpen(false);
+      setSettingsOpen(true);
+    }
+  }, [openSettingsTrigger]);
+
+  useEffect(() => {
+    if (!historyOpen && !templatesOpen && !settingsOpen) {
       textareaRef.current?.focus();
     }
-  }, [focusTrigger, historyOpen, templatesOpen]);
+  }, [focusTrigger, historyOpen, templatesOpen, settingsOpen]);
 
   const charCount = text.length;
   const isEmpty = text.trim().length === 0;
@@ -215,6 +241,11 @@ export function PromptEditor({
     void onOpenTemplates?.();
   };
 
+  const handleOpenSettings = () => {
+    setSettingsOpen(true);
+    void onOpenSettings?.();
+  };
+
   const handleInsertTemplate = (insertedText: string): string | null => {
     const start = Math.min(cursorRange.start, text.length);
     const end = Math.min(cursorRange.end, text.length);
@@ -282,6 +313,18 @@ export function PromptEditor({
       }
     }
   };
+
+  if (settingsOpen) {
+    return (
+      <SettingsPanel
+        initialSettings={appSettings}
+        saving={settingsSaving}
+        errorMessage={settingsError}
+        onSave={onSaveSettings ?? (() => true)}
+        onClose={() => setSettingsOpen(false)}
+      />
+    );
+  }
 
   if (templatesOpen) {
     return (
@@ -399,6 +442,18 @@ export function PromptEditor({
             onClick={handleOpenHistory}
           >
             履歴 ({historyItems.length})
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 px-0"
+            disabled={isPasting}
+            aria-label="設定"
+            title="設定"
+            onClick={handleOpenSettings}
+          >
+            <Settings className="h-4 w-4" />
           </Button>
         </div>
       </header>

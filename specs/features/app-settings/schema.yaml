@@ -1,0 +1,33 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    AppSettings:
+      type: object
+      required:
+        - summon_shortcut
+        - paste_shortcut
+        - history_max_items
+        - auto_start
+      properties:
+        summon_shortcut:
+          type: string
+          default: "Ctrl+Shift+Space"
+          minLength: 3
+          maxLength: 50
+        paste_shortcut:
+          type: string
+          default: "Ctrl+Alt+V"
+          minLength: 3
+          maxLength: 50
+        history_max_items:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 20
+        auto_start:
+          type: boolean
+          default: false
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500

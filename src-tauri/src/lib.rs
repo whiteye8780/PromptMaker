@@ -1,5 +1,6 @@
 mod history;
 mod paste_win32;
+mod settings;
 mod templates;
 mod tray_hotkey;
 
@@ -8,6 +9,7 @@ use tauri::{AppHandle, Manager, Runtime, State, WindowEvent};
 
 use history::{clear_history, delete_history_item, get_history_store, PromptHistoryStore};
 use paste_win32::{stage_prompt, PasteResult};
+use settings::{load_app_settings, save_and_apply_settings, AppSettings};
 use templates::{
     delete_prompt_template_cmd, get_templates_store, upsert_prompt_template_cmd,
     PromptTemplateStore,
@@ -66,6 +68,16 @@ fn delete_prompt_template<R: Runtime>(app: AppHandle<R>, id: String) -> PromptTe
     delete_prompt_template_cmd(&app, &id)
 }
 
+#[tauri::command]
+fn get_app_settings<R: Runtime>(app: AppHandle<R>) -> AppSettings {
+    load_app_settings(&app)
+}
+
+#[tauri::command]
+fn save_app_settings<R: Runtime>(app: AppHandle<R>, settings: AppSettings) -> AppSettings {
+    save_and_apply_settings(&app, settings)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -90,7 +102,9 @@ pub fn run() {
             clear_prompt_history,
             get_prompt_templates,
             upsert_prompt_template,
-            delete_prompt_template
+            delete_prompt_template,
+            get_app_settings,
+            save_app_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptMaker");
