@@ -1,7 +1,7 @@
 use serde::Serialize;
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Manager, Runtime};
 
-use crate::tray_hotkey::hide_launcher_window;
+use crate::tray_hotkey::{hide_launcher_window, SharedAppState, TrayAndHotkeyState};
 
 pub const MAX_PROMPT_CHARS: usize = 100_000;
 
@@ -26,19 +26,11 @@ pub fn validate_prompt_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(target_os = "windows")]
-pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
-    use crate::tray_hotkey::SharedAppState;
-    use std::thread;
-    use std::time::Duration;
-    use tauri::Manager;
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_V,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetForegroundWindow};
+pub fn take_staged_prompt_from_state(state: &mut TrayAndHotkeyState) -> Option<String> {
+    state.staged_prompt.take()
+}
 
+pub fn stage_prompt<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
     if let Err(msg) = validate_prompt_text(text) {
         return PasteResult {
             success: false,
@@ -47,63 +39,60 @@ pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult 
         };
     }
 
-    let prev_hwnd = app
-        .try_state::<SharedAppState>()
-        .and_then(|s| s.0.lock().ok().and_then(|g| g.previous_window_handle));
-
-    let mut clipboard = match arboard::Clipboard::new() {
-        Ok(cb) => cb,
-        Err(err) => {
-            return PasteResult {
-                success: false,
-                clipboard_copied: false,
-                error_message: Some(format!("クリップボードの初期化に失敗しました: {}", err)),
-            };
+    if let Some(shared) = app.try_state::<SharedAppState>() {
+        match shared.0.lock() {
+            Ok(mut guard) => {
+                guard.staged_prompt = Some(text.to_string());
+            }
+            Err(_) => {
+                return PasteResult {
+                    success: false,
+                    clipboard_copied: false,
+                    error_message: Some("待機バッファのロック取得に失敗しました。".to_string()),
+                };
+            }
         }
-    };
-
-    let original_clipboard = clipboard.get_text().ok();
-    if let Err(err) = clipboard.set_text(text.to_string()) {
-        return PasteResult {
-            success: false,
-            clipboard_copied: false,
-            error_message: Some(format!("クリップボードへのコピーに失敗しました: {}", err)),
-        };
     }
 
     hide_launcher_window(app);
+    PasteResult {
+        success: true,
+        clipboard_copied: false,
+        error_message: None,
+    }
+}
 
-    let paste_fallback = || -> PasteResult {
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-        PasteResult {
-            success: false,
-            clipboard_copied: true,
-            error_message: Some(
-                "自動貼り付けに失敗しました。クリップボードにコピー済みです（手動で Ctrl+V してください）"
-                    .to_string(),
-            ),
-        }
+#[cfg(target_os = "windows")]
+pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
+    use std::thread;
+    use std::time::Duration;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_CONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_V,
     };
 
-    let Some(raw_hwnd) = prev_hwnd else {
-        return paste_fallback();
+    let staged = app.try_state::<SharedAppState>().and_then(|s| {
+        s.0.lock()
+            .ok()
+            .and_then(|mut g| take_staged_prompt_from_state(&mut g))
+    });
+
+    let Some(text) = staged else {
+        return;
     };
 
-    let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
-    let is_valid = unsafe { IsWindow(hwnd).as_bool() };
-    if !is_valid {
-        return paste_fallback();
+    let mut clipboard = match arboard::Clipboard::new() {
+        Ok(cb) => cb,
+        Err(_) => return,
+    };
+
+    let original_clipboard = clipboard.get_text().ok();
+    if clipboard.set_text(text).is_err() {
+        return;
     }
 
-    let focused = unsafe { SetForegroundWindow(hwnd).as_bool() };
-    if !focused {
-        return paste_fallback();
-    }
-
-    thread::sleep(Duration::from_millis(60));
+    // Brief wait so user's Alt key release / target focus stabilizes
+    thread::sleep(Duration::from_millis(40));
 
     let make_key = |vk: VIRTUAL_KEY, flags| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -118,7 +107,11 @@ pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult 
         },
     };
 
+    // Release Alt keys from Ctrl+Alt+V before synthesizing Ctrl+V
     let inputs = [
+        make_key(VK_MENU, KEYEVENTF_KEYUP),
+        make_key(VK_LMENU, KEYEVENTF_KEYUP),
+        make_key(VK_RMENU, KEYEVENTF_KEYUP),
         make_key(VK_CONTROL, Default::default()),
         make_key(VK_V, Default::default()),
         make_key(VK_V, KEYEVENTF_KEYUP),
@@ -126,36 +119,20 @@ pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult 
     ];
 
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    if sent != inputs.len() as u32 {
-        return paste_fallback();
-    }
-
-    thread::sleep(Duration::from_millis(120));
-    if let Some(orig) = original_clipboard {
-        let _ = clipboard.set_text(orig);
-    }
-
-    PasteResult {
-        success: true,
-        clipboard_copied: true,
-        error_message: None,
+    if sent == inputs.len() as u32 {
+        thread::sleep(Duration::from_millis(140));
+        if let Some(orig) = original_clipboard {
+            let _ = clipboard.set_text(orig);
+        }
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn execute_paste<R: Runtime>(app: &AppHandle<R>, text: &str) -> PasteResult {
-    if let Err(msg) = validate_prompt_text(text) {
-        return PasteResult {
-            success: false,
-            clipboard_copied: false,
-            error_message: Some(msg),
-        };
-    }
-    hide_launcher_window(app);
-    PasteResult {
-        success: true,
-        clipboard_copied: true,
-        error_message: None,
+pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(shared) = app.try_state::<SharedAppState>() {
+        if let Ok(mut guard) = shared.0.lock() {
+            let _ = take_staged_prompt_from_state(&mut guard);
+        }
     }
 }
 
@@ -181,5 +158,19 @@ mod tests {
 
         let over = "a".repeat(MAX_PROMPT_CHARS + 1);
         assert!(validate_prompt_text(&over).is_err());
+    }
+
+    #[test]
+    fn staged_prompt_is_cleared_after_single_take() {
+        let mut state = TrayAndHotkeyState {
+            staged_prompt: Some("Prompt to paste".to_string()),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            take_staged_prompt_from_state(&mut state),
+            Some("Prompt to paste".to_string())
+        );
+        assert_eq!(take_staged_prompt_from_state(&mut state), None);
     }
 }

@@ -5,9 +5,10 @@ import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor
 
 interface TrayAndHotkeyState {
   shortcut: string;
+  paste_shortcut: string;
   is_window_visible: boolean;
-  previous_window_handle: number | null;
   hotkey_registered: boolean;
+  paste_hotkey_registered: boolean;
   error_message: string | null;
 }
 
@@ -18,7 +19,10 @@ export function App() {
   useEffect(() => {
     invoke<TrayAndHotkeyState>("get_hotkey_status")
       .then((state) => {
-        if (!state.hotkey_registered && state.error_message) {
+        if (
+          (!state.hotkey_registered || !state.paste_hotkey_registered) &&
+          state.error_message
+        ) {
           setHotkeyError(state.error_message);
         }
       })

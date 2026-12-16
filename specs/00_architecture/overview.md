@@ -7,7 +7,7 @@ profile: standard
 # System Overview
 
 ## Purpose
-PromptMaker is a lightweight Windows resident desktop application that prevents accidental prompt submission (premature `Enter` key press) when interacting with AI chat interfaces. Users summon a dedicated multi-line editor via a global shortcut (`Ctrl+Shift+Space`), compose their prompt safely (`Enter` inserts a newline), and confirm (`Ctrl+Enter`) to automatically paste the text into the previously focused AI application while restoring the original clipboard contents.
+PromptMaker is a lightweight Windows resident desktop application that prevents accidental prompt submission (premature `Enter` key press) when interacting with AI chat interfaces. Users summon a dedicated multi-line editor via a global shortcut (`Ctrl+Shift+Space`), compose their prompt safely (`Enter` inserts a newline), and confirm (`Ctrl+Enter`) to stage the prompt and hide the launcher. When the user focuses the target AI input field and presses the dedicated paste shortcut (`Ctrl+Alt+V`), PromptMaker pastes the staged prompt once via `Ctrl+V`, restores the original clipboard contents, and clears the staged buffer.
 
 ## Non-Goals
 - Image pasting, image editing, or screenshot capture (excluded from MVP)

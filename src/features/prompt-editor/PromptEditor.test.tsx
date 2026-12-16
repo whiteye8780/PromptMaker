@@ -74,7 +74,7 @@ describe("PromptEditor (5 UI states & keybindings)", () => {
     await user.click(screen.getByRole("button", { name: "入力確定 (Ctrl+Enter)" }));
 
     expect(textarea).toHaveAttribute("readonly");
-    expect(screen.getByRole("button", { name: "貼り付け中..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "確定中..." })).toBeDisabled();
     expect(screen.getByRole("button", { name: "キャンセル (Esc)" })).toBeDisabled();
 
     resolvePaste({ success: true, clipboard_copied: true });

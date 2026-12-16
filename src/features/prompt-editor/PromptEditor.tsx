@@ -98,7 +98,7 @@ export function PromptEditor({
       <header className="flex items-center justify-between">
         <h1 className="text-sm font-semibold tracking-tight">PromptMaker</h1>
         <span className="text-xs text-muted-foreground">
-          Enter: 改行 / Ctrl+Enter: 確定 / Esc: 非表示
+          Enter: 改行 / Ctrl+Enter: 確定 / Ctrl+Alt+V: 貼付
         </span>
       </header>
 
@@ -125,7 +125,7 @@ export function PromptEditor({
         aria-label="プロンプト入力欄"
         className="flex-1 resize-none text-sm leading-relaxed"
         placeholder={
-          "ここにプロンプトを入力してください...\n（Enter で改行 / Ctrl+Enter で元の画面へ入力確定）"
+          "ここにプロンプトを入力してください...\n（Enter で改行 / Ctrl+Enter で確定 → 貼付先で Ctrl+Alt+V で貼付）"
         }
         value={text}
         readOnly={isPasting}
@@ -175,7 +175,7 @@ export function PromptEditor({
             disabled={!canConfirm}
             onClick={() => void handleConfirm()}
           >
-            {isPasting ? "貼り付け中..." : "入力確定 (Ctrl+Enter)"}
+            {isPasting ? "確定中..." : "入力確定 (Ctrl+Enter)"}
           </Button>
         </div>
       </footer>

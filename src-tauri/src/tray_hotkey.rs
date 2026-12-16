@@ -7,55 +7,42 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+use crate::paste_win32::paste_staged_prompt;
+
 pub const DEFAULT_SHORTCUT_LABEL: &str = "Ctrl+Shift+Space";
+pub const PASTE_SHORTCUT_LABEL: &str = "Ctrl+Alt+V";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TrayAndHotkeyState {
     pub shortcut: String,
+    pub paste_shortcut: String,
     pub is_window_visible: bool,
-    pub previous_window_handle: Option<isize>,
     pub hotkey_registered: bool,
+    pub paste_hotkey_registered: bool,
     pub error_message: Option<String>,
+    #[serde(skip)]
+    pub staged_prompt: Option<String>,
 }
 
 impl Default for TrayAndHotkeyState {
     fn default() -> Self {
         Self {
             shortcut: DEFAULT_SHORTCUT_LABEL.to_string(),
+            paste_shortcut: PASTE_SHORTCUT_LABEL.to_string(),
             is_window_visible: false,
-            previous_window_handle: None,
             hotkey_registered: false,
+            paste_hotkey_registered: false,
             error_message: None,
+            staged_prompt: None,
         }
     }
 }
 
 pub struct SharedAppState(pub Mutex<TrayAndHotkeyState>);
 
-#[cfg(target_os = "windows")]
-fn capture_foreground_hwnd() -> Option<isize> {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.0.is_null() {
-        None
-    } else {
-        Some(hwnd.0 as isize)
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn capture_foreground_hwnd() -> Option<isize> {
-    None
-}
-
-pub fn show_launcher<R: Runtime>(app: &AppHandle<R>, capture_previous: bool) {
+pub fn show_launcher<R: Runtime>(app: &AppHandle<R>) {
     if let Some(shared) = app.try_state::<SharedAppState>() {
         if let Ok(mut guard) = shared.0.lock() {
-            if capture_previous && !guard.is_window_visible {
-                guard.previous_window_handle = capture_foreground_hwnd();
-            } else if !capture_previous && !guard.is_window_visible {
-                guard.previous_window_handle = None;
-            }
             guard.is_window_visible = true;
         }
     }
@@ -86,9 +73,9 @@ pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()
 
     let mut tray_builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("PromptMaker (Ctrl+Shift+Space)")
+        .tooltip("PromptMaker (開く: Ctrl+Shift+Space / 貼付: Ctrl+Alt+V)")
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show_launcher(app, false),
+            "open" => show_launcher(app),
             "quit" => {
                 let _ = app.global_shortcut().unregister_all();
                 app.exit(0);
@@ -101,29 +88,48 @@ pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()
     }
     tray_builder.build(app)?;
 
-    let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let reg_result = app
-        .global_shortcut()
-        .on_shortcut(shortcut, |app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
-                show_launcher(app, true);
-            }
-        });
+    let summon_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let summon_result =
+        app.global_shortcut()
+            .on_shortcut(summon_shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    show_launcher(app);
+                }
+            });
+
+    let paste_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyV);
+    let paste_result =
+        app.global_shortcut()
+            .on_shortcut(paste_shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    paste_staged_prompt(app);
+                }
+            });
 
     if let Some(shared) = app.try_state::<SharedAppState>() {
         if let Ok(mut guard) = shared.0.lock() {
-            match reg_result {
-                Ok(()) => {
-                    guard.hotkey_registered = true;
-                    guard.error_message = None;
-                }
+            let mut errors = Vec::new();
+            match summon_result {
+                Ok(()) => guard.hotkey_registered = true,
                 Err(err) => {
                     guard.hotkey_registered = false;
-                    guard.error_message = Some(format!(
-                        "グローバルショートカット ({}) の登録に失敗しました: {}",
-                        DEFAULT_SHORTCUT_LABEL, err
-                    ));
+                    errors.push(format!("{} ({})", DEFAULT_SHORTCUT_LABEL, err));
                 }
+            }
+            match paste_result {
+                Ok(()) => guard.paste_hotkey_registered = true,
+                Err(err) => {
+                    guard.paste_hotkey_registered = false;
+                    errors.push(format!("{} ({})", PASTE_SHORTCUT_LABEL, err));
+                }
+            }
+            if errors.is_empty() {
+                guard.error_message = None;
+            } else {
+                guard.error_message = Some(format!(
+                    "グローバルショートカットの登録に失敗しました: {}",
+                    errors.join(", ")
+                ));
             }
         }
     }

@@ -5,21 +5,26 @@ components:
       type: object
       required:
         - shortcut
+        - paste_shortcut
         - is_window_visible
         - hotkey_registered
+        - paste_hotkey_registered
       properties:
         shortcut:
           type: string
           default: "Ctrl+Shift+Space"
           maxLength: 50
+        paste_shortcut:
+          type: string
+          default: "Ctrl+Alt+V"
+          maxLength: 50
         is_window_visible:
           type: boolean
           default: false
-        previous_window_handle:
-          type: integer
-          format: int64
-          nullable: true
         hotkey_registered:
+          type: boolean
+          default: false
+        paste_hotkey_registered:
           type: boolean
           default: false
         error_message:

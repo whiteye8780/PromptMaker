@@ -4,7 +4,7 @@ mod tray_hotkey;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, State, WindowEvent};
 
-use paste_win32::{execute_paste, PasteResult};
+use paste_win32::{stage_prompt, PasteResult};
 use tray_hotkey::{
     hide_launcher_window, setup_tray_and_hotkey, SharedAppState, TrayAndHotkeyState,
 };
@@ -21,7 +21,7 @@ fn hide_launcher<R: Runtime>(app: AppHandle<R>) {
 
 #[tauri::command]
 fn paste_prompt<R: Runtime>(app: AppHandle<R>, text: String) -> PasteResult {
-    execute_paste(&app, &text)
+    stage_prompt(&app, &text)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
