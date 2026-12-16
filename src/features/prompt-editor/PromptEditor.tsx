@@ -8,6 +8,10 @@ import {
   PromptHistoryItem,
 } from "@/features/prompt-history/HistoryPanel";
 import {
+  PromptTemplate,
+  TemplatePanel,
+} from "@/features/prompt-templates/TemplatePanel";
+import {
   applyTextFormat,
   pushStack,
   TextFormatAction,
@@ -33,6 +37,16 @@ export interface PromptEditorProps {
   onOpenHistory?: () => Promise<void> | void;
   onDeleteHistoryItem?: (id: string) => Promise<void> | void;
   onClearHistory?: () => Promise<void> | void;
+  templateItems?: PromptTemplate[];
+  templateLoading?: boolean;
+  templateError?: string | null;
+  onOpenTemplates?: () => Promise<void> | void;
+  onSaveTemplate?: (
+    id: string | null,
+    title: string,
+    content: string
+  ) => Promise<boolean> | boolean;
+  onDeleteTemplate?: (id: string) => Promise<void> | void;
 }
 
 export function PromptEditor({
@@ -46,6 +60,12 @@ export function PromptEditor({
   onOpenHistory,
   onDeleteHistoryItem,
   onClearHistory,
+  templateItems = [],
+  templateLoading = false,
+  templateError = null,
+  onOpenTemplates,
+  onSaveTemplate,
+  onDeleteTemplate,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
@@ -54,13 +74,18 @@ export function PromptEditor({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [cursorRange, setCursorRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 0,
+  });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    if (!historyOpen) {
+    if (!historyOpen && !templatesOpen) {
       textareaRef.current?.focus();
     }
-  }, [focusTrigger, historyOpen]);
+  }, [focusTrigger, historyOpen, templatesOpen]);
 
   const charCount = text.length;
   const isEmpty = text.trim().length === 0;
@@ -180,6 +205,39 @@ export function PromptEditor({
     void onOpenHistory?.();
   };
 
+  const handleOpenTemplates = () => {
+    const el = textareaRef.current;
+    setCursorRange({
+      start: el?.selectionStart ?? text.length,
+      end: el?.selectionEnd ?? text.length,
+    });
+    setTemplatesOpen(true);
+    void onOpenTemplates?.();
+  };
+
+  const handleInsertTemplate = (insertedText: string): string | null => {
+    const start = Math.min(cursorRange.start, text.length);
+    const end = Math.min(cursorRange.end, text.length);
+    const before = text.slice(0, start);
+    const after = text.slice(end);
+    const nextText = `${before}${insertedText}${after}`;
+
+    if (nextText.length > MAX_PROMPT_CHARS) {
+      return `挿入後の文字数が上限（${MAX_PROMPT_CHARS.toLocaleString()}文字）を超えるため挿入できません。`;
+    }
+
+    commitTextChange(nextText);
+    setTemplatesOpen(false);
+    const nextCaret = before.length + insertedText.length;
+    requestAnimationFrame(() => {
+      if (textareaRef.current) {
+        textareaRef.current.focus();
+        textareaRef.current.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+    return null;
+  };
+
   const handleSelectHistory = (selectedText: string) => {
     commitTextChange(selectedText);
     setHistoryOpen(false);
@@ -224,6 +282,20 @@ export function PromptEditor({
       }
     }
   };
+
+  if (templatesOpen) {
+    return (
+      <TemplatePanel
+        items={templateItems}
+        loading={templateLoading}
+        errorMessage={templateError}
+        onInsert={handleInsertTemplate}
+        onSave={onSaveTemplate ?? (() => false)}
+        onDelete={onDeleteTemplate ?? (() => {})}
+        onClose={() => setTemplatesOpen(false)}
+      />
+    );
+  }
 
   if (historyOpen) {
     return (
@@ -309,15 +381,26 @@ export function PromptEditor({
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={isPasting}
-          onClick={handleOpenHistory}
-        >
-          履歴 ({historyItems.length})
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isPasting}
+            onClick={handleOpenTemplates}
+          >
+            テンプレート
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isPasting}
+            onClick={handleOpenHistory}
+          >
+            履歴 ({historyItems.length})
+          </Button>
+        </div>
       </header>
 
       {hotkeyError && (

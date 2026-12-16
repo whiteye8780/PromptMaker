@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
+import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
 
 interface TrayAndHotkeyState {
   shortcut: string;
@@ -19,12 +20,22 @@ interface PromptHistoryStore {
   error_message: string | null;
 }
 
+interface PromptTemplateStore {
+  items: PromptTemplate[];
+  error_message: string | null;
+}
+
 export function App() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
+
   const [historyItems, setHistoryItems] = useState<PromptHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const [templateItems, setTemplateItems] = useState<PromptTemplate[]>([]);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
 
   const refreshHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -36,6 +47,19 @@ export function App() {
       // Ignore outside Tauri runtime (e.g. browser preview)
     } finally {
       setHistoryLoading(false);
+    }
+  }, []);
+
+  const refreshTemplates = useCallback(async () => {
+    setTemplateLoading(true);
+    try {
+      const store = await invoke<PromptTemplateStore>("get_prompt_templates");
+      setTemplateItems(store.items);
+      setTemplateError(store.error_message);
+    } catch {
+      // Ignore outside Tauri runtime
+    } finally {
+      setTemplateLoading(false);
     }
   }, []);
 
@@ -54,6 +78,7 @@ export function App() {
       });
 
     void refreshHistory();
+    void refreshTemplates();
 
     const unlistenPromise = listen("launcher-shown", () => {
       setFocusTrigger((prev) => prev + 1);
@@ -63,7 +88,7 @@ export function App() {
     return () => {
       void unlistenPromise.then((unlisten) => unlisten());
     };
-  }, [refreshHistory]);
+  }, [refreshHistory, refreshTemplates]);
 
   const handlePaste = async (text: string) => {
     const result = await invoke<PasteResult>("paste_prompt", { text });
@@ -100,6 +125,44 @@ export function App() {
     }
   };
 
+  const handleSaveTemplate = async (
+    id: string | null,
+    title: string,
+    content: string
+  ): Promise<boolean> => {
+    setTemplateLoading(true);
+    try {
+      const store = await invoke<PromptTemplateStore>(
+        "upsert_prompt_template",
+        { id, title, content }
+      );
+      setTemplateItems(store.items);
+      setTemplateError(store.error_message);
+      return !store.error_message;
+    } catch (err) {
+      setTemplateError(
+        err instanceof Error ? err.message : "テンプレート保存に失敗しました。"
+      );
+      return false;
+    } finally {
+      setTemplateLoading(false);
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string) => {
+    setTemplateLoading(true);
+    try {
+      const store = await invoke<PromptTemplateStore>(
+        "delete_prompt_template",
+        { id }
+      );
+      setTemplateItems(store.items);
+      setTemplateError(store.error_message);
+    } finally {
+      setTemplateLoading(false);
+    }
+  };
+
   return (
     <PromptEditor
       onPaste={handlePaste}
@@ -112,6 +175,12 @@ export function App() {
       onOpenHistory={refreshHistory}
       onDeleteHistoryItem={handleDeleteHistoryItem}
       onClearHistory={handleClearHistory}
+      templateItems={templateItems}
+      templateLoading={templateLoading}
+      templateError={templateError}
+      onOpenTemplates={refreshTemplates}
+      onSaveTemplate={handleSaveTemplate}
+      onDeleteTemplate={handleDeleteTemplate}
     />
   );
 }
