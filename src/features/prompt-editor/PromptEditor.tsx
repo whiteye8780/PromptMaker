@@ -24,6 +24,7 @@ import {
   MAX_ATTACHED_IMAGES,
 } from "@/features/image-attach/ImageStrip";
 import { ImageAnnotationModal } from "@/features/image-annotation/ImageAnnotationModal";
+import { renderUiGlossaryItemToPng } from "@/features/ui-glossary/uiDiagramSvg";
 import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
 import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
 import {
@@ -517,6 +518,30 @@ export function PromptEditor({
           const err = handleInsertTemplate(formatted);
           if (!err) {
             setGlossaryOpen(false);
+            if (attachedImages.length < MAX_ATTACHED_IMAGES) {
+              void renderUiGlossaryItemToPng(
+                item.visual_key,
+                item.category,
+                item.name,
+                item.custom_image_url
+              ).then((png) => {
+                if (!png) return;
+                setAttachedImages((prev) =>
+                  prev.length >= MAX_ATTACHED_IMAGES
+                    ? prev
+                    : [
+                        ...prev,
+                        {
+                          id: `ui-img-${Date.now()}`,
+                          width: png.width,
+                          height: png.height,
+                          data_url: png.data_url,
+                          byte_size: png.data_url.length,
+                        },
+                      ]
+                );
+              });
+            }
           }
         }}
         onSaveCustom={onSaveCustomUi ?? (() => false)}

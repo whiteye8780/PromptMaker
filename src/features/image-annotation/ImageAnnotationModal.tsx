@@ -26,6 +26,7 @@ import {
   snapPointTo45Degrees,
 } from "@/features/image-annotation/annotationRenderer";
 import { AttachedImage } from "@/features/image-attach/ImageStrip";
+import { buildUiDiagramSvgDataUrl } from "@/features/ui-glossary/uiDiagramSvg";
 import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
 import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
 import { cn } from "@/lib/utils";
@@ -107,11 +108,13 @@ export function ImageAnnotationModal({
   } | null>(null);
   const [pendingText, setPendingText] = useState("");
   const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [stampLoadTick, setStampLoadTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImageRef = useRef<HTMLImageElement | null>(null);
+  const stampImagesRef = useRef<Record<string, HTMLImageElement>>({});
 
   const commitShapesWithHistory = useCallback(
     (updater: (prev: AnnotationShape[]) => AnnotationShape[]) => {
@@ -172,9 +175,10 @@ export function ImageAnnotationModal({
       image.width,
       image.height,
       allShapes,
-      selectedId
+      selectedId,
+      stampImagesRef.current
     );
-  }, [shapes, draftShape, selectedId, loading, image.width, image.height]);
+  }, [shapes, draftShape, selectedId, loading, stampLoadTick, image.width, image.height]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -460,18 +464,34 @@ export function ImageAnnotationModal({
 
   const handleSelectGlossaryItem = (item: UiGlossaryItem) => {
     const newId = `shape-${Date.now()}`;
-    const posX = Math.round(image.width * 0.15);
-    const posY = Math.round(image.height * 0.15);
+    const stampUrl =
+      item.custom_image_url ??
+      buildUiDiagramSvgDataUrl(item.visual_key, item.category);
+
+    if (!stampImagesRef.current[stampUrl]) {
+      const img = new Image();
+      img.onload = () => {
+        stampImagesRef.current[stampUrl] = img;
+        setStampLoadTick((t) => t + 1);
+      };
+      img.src = stampUrl;
+    }
+
+    const stampW = Math.min(200, Math.max(140, Math.round(image.width * 0.22)));
+    const stampH = Math.round(stampW * 0.65);
+    const posX = Math.round(image.width * 0.12);
+    const posY = Math.round(image.height * 0.12);
     const created: AnnotationShape = {
       id: newId,
-      tool: "text",
+      tool: "ui_stamp",
       color,
       strokeWidth,
       x1: posX,
       y1: posY,
-      x2: posX,
-      y2: posY,
+      x2: Math.min(image.width, posX + stampW),
+      y2: Math.min(image.height, posY + stampH),
       text: item.name,
+      stampImageUrl: stampUrl,
     };
     commitShapesWithHistory((prev) => [...prev, created]);
     setSelectedId(newId);
@@ -494,7 +514,8 @@ export function ImageAnnotationModal({
         image.width,
         image.height,
         shapes,
-        null
+        null,
+        stampImagesRef.current
       );
     }
     try {

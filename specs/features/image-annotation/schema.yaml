@@ -10,6 +10,7 @@ components:
         - rect
         - text
         - mosaic
+        - ui_stamp
     AnnotationShape:
       type: object
       required:
@@ -44,6 +45,9 @@ components:
           type: string
           nullable: true
           maxLength: 500
+        stamp_image_url:
+          type: string
+          nullable: true
     AnnotationEditorState:
       type: object
       required:

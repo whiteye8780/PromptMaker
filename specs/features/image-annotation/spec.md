@@ -42,6 +42,12 @@ Feature: image-annotation
     When the user clicks "戻る" or presses "Ctrl+Z"
     Then every move, resize, edit, or delete step can be undone cleanly
 
+  Scenario: Place selected UI glossary stamp (image + UI name) onto canvas and edit it
+    Given the user opens the UI用語 picker from ImageAnnotationModal
+    When the user selects a UI term
+    Then a UI stamp object containing both the visual UI diagram image and the UI name is placed on the canvas
+    And the user can move, resize with corner handles, delete, or undo the stamp
+
   Scenario: Cancel annotation without altering the original image
     Given the annotation editor is open
     When the user clicks "キャンセル (Esc)" or presses "Esc"

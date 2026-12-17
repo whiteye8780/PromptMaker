@@ -4,7 +4,8 @@ export type AnnotationTool =
   | "arrow"
   | "rect"
   | "text"
-  | "mosaic";
+  | "mosaic"
+  | "ui_stamp";
 
 export interface AnnotationShape {
   id: string;
@@ -16,6 +17,7 @@ export interface AnnotationShape {
   x2: number;
   y2: number;
   text?: string;
+  stampImageUrl?: string;
 }
 
 export type HandleId = "p1" | "p2" | "nw" | "ne" | "sw" | "se";
@@ -90,7 +92,7 @@ export function getShapeHandles(shape: AnnotationShape): HandlePoint[] {
       { id: "p2", x: shape.x2, y: shape.y2 },
     ];
   }
-  if (shape.tool === "rect" || shape.tool === "mosaic") {
+  if (shape.tool === "rect" || shape.tool === "mosaic" || shape.tool === "ui_stamp") {
     const minX = Math.min(shape.x1, shape.x2);
     const maxX = Math.max(shape.x1, shape.x2);
     const minY = Math.min(shape.y1, shape.y2);
@@ -146,7 +148,8 @@ export function hitTestShape(
     case "arrow":
       return distToSegment(px, py, shape.x1, shape.y1, shape.x2, shape.y2) <= pad;
     case "rect":
-    case "mosaic": {
+    case "mosaic":
+    case "ui_stamp": {
       const minX = Math.min(shape.x1, shape.x2) - 6;
       const maxX = Math.max(shape.x1, shape.x2) + 6;
       const minY = Math.min(shape.y1, shape.y2) - 6;
@@ -342,7 +345,11 @@ function drawSelectionOverlay(
       box.maxX - box.minX + 8,
       box.maxY - box.minY + 8
     );
-  } else if (shape.tool === "rect" || shape.tool === "mosaic") {
+  } else if (
+    shape.tool === "rect" ||
+    shape.tool === "mosaic" ||
+    shape.tool === "ui_stamp"
+  ) {
     const minX = Math.min(shape.x1, shape.x2);
     const minY = Math.min(shape.y1, shape.y2);
     ctx.strokeRect(
@@ -370,7 +377,8 @@ export function renderAnnotationsOnCanvas(
   width: number,
   height: number,
   shapes: AnnotationShape[],
-  selectedShapeId: string | null = null
+  selectedShapeId: string | null = null,
+  stampImages: Record<string, HTMLImageElement> = {}
 ) {
   ctx.clearRect(0, 0, width, height);
   if (baseImage) {
@@ -434,6 +442,47 @@ export function renderAnnotationsOnCanvas(
           });
         }
         break;
+      case "ui_stamp": {
+        const rx = Math.min(shape.x1, shape.x2);
+        const ry = Math.min(shape.y1, shape.y2);
+        const rw = Math.max(40, Math.abs(shape.x2 - shape.x1));
+        const rh = Math.max(40, Math.abs(shape.y2 - shape.y1));
+        const labelHeight = Math.max(22, Math.round(rh * 0.24));
+
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = shape.color;
+        ctx.lineWidth = Math.max(2, shape.strokeWidth);
+        ctx.strokeRect(rx, ry, rw, rh);
+
+        const imgEl = shape.stampImageUrl
+          ? stampImages[shape.stampImageUrl]
+          : undefined;
+        if (imgEl) {
+          ctx.drawImage(
+            imgEl,
+            rx + 4,
+            ry + 4,
+            Math.max(10, rw - 8),
+            Math.max(10, rh - labelHeight - 6)
+          );
+        }
+
+        if (shape.text) {
+          const fontSize = Math.max(12, Math.round(labelHeight * 0.65));
+          ctx.font = `bold ${fontSize}px sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#0f172a";
+          ctx.fillText(
+            shape.text,
+            rx + rw / 2,
+            ry + rh - labelHeight / 2,
+            Math.max(16, rw - 8)
+          );
+        }
+        break;
+      }
     }
 
     ctx.restore();
