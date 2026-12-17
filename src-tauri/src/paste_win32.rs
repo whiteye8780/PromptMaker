@@ -103,10 +103,48 @@ pub fn stage_prompt<R: Runtime>(
 }
 
 #[cfg(target_os = "windows")]
-fn send_ctrl_v_sequence(release_alt_first: bool) -> bool {
+fn release_modifier_keys() {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_V,
+        VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RCONTROL, VK_RMENU, VK_RSHIFT,
+        VK_SHIFT,
+    };
+
+    let make_up = |vk: VIRTUAL_KEY| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: KEYEVENTF_KEYUP,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+
+    let inputs = [
+        make_up(VK_MENU),
+        make_up(VK_LMENU),
+        make_up(VK_RMENU),
+        make_up(VK_CONTROL),
+        make_up(VK_LCONTROL),
+        make_up(VK_RCONTROL),
+        make_up(VK_SHIFT),
+        make_up(VK_LSHIFT),
+        make_up(VK_RSHIFT),
+    ];
+
+    unsafe {
+        let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn send_ctrl_v_only() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_CONTROL, VK_V,
     };
 
     let make_key = |vk: VIRTUAL_KEY, flags| INPUT {
@@ -122,16 +160,12 @@ fn send_ctrl_v_sequence(release_alt_first: bool) -> bool {
         },
     };
 
-    let mut inputs = Vec::with_capacity(7);
-    if release_alt_first {
-        inputs.push(make_key(VK_MENU, KEYEVENTF_KEYUP));
-        inputs.push(make_key(VK_LMENU, KEYEVENTF_KEYUP));
-        inputs.push(make_key(VK_RMENU, KEYEVENTF_KEYUP));
-    }
-    inputs.push(make_key(VK_CONTROL, Default::default()));
-    inputs.push(make_key(VK_V, Default::default()));
-    inputs.push(make_key(VK_V, KEYEVENTF_KEYUP));
-    inputs.push(make_key(VK_CONTROL, KEYEVENTF_KEYUP));
+    let inputs = [
+        make_key(VK_CONTROL, Default::default()),
+        make_key(VK_V, Default::default()),
+        make_key(VK_V, KEYEVENTF_KEYUP),
+        make_key(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
 
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
     sent == inputs.len() as u32
@@ -163,14 +197,16 @@ pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
     };
 
     let original_clipboard = clipboard.get_text().ok();
-    let mut alt_released = false;
+
+    // Release all physical modifier keys from the trigger hotkey and wait before pasting
+    release_modifier_keys();
+    thread::sleep(Duration::from_millis(60));
 
     if let Some(text) = staged_text {
         if clipboard.set_text(text).is_ok() {
-            thread::sleep(Duration::from_millis(40));
-            let _ = send_ctrl_v_sequence(true);
-            alt_released = true;
-            thread::sleep(Duration::from_millis(160));
+            thread::sleep(Duration::from_millis(80));
+            let _ = send_ctrl_v_only();
+            thread::sleep(Duration::from_millis(220));
         }
     }
 
@@ -182,10 +218,9 @@ pub fn paste_staged_prompt<R: Runtime>(app: &AppHandle<R>) {
                 bytes: Cow::Owned(rgba),
             };
             if clipboard.set_image(img_data).is_ok() {
-                thread::sleep(Duration::from_millis(60));
-                let _ = send_ctrl_v_sequence(!alt_released);
-                alt_released = true;
-                thread::sleep(Duration::from_millis(220));
+                thread::sleep(Duration::from_millis(80));
+                let _ = send_ctrl_v_only();
+                thread::sleep(Duration::from_millis(250));
             }
         }
     }

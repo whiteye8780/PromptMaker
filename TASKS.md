@@ -7,3 +7,4 @@
 - [x] **4. App Settings (`app-settings`)**: 起動/貼付ショートカットキーの変更、履歴保存上限件数の変更（デフォルト20件）、および Windows 起動時の自動起動（スタートアップ）設定機能
 - [x] **5. Image Attach & Screenshot (`image-attach`)**: クリップボード画像の貼付・簡易スクリーンショット取り込みと AI 入力欄への受け渡し機能
 - [x] **6. Image Annotation Editor (`image-annotation`)**: 添付・キャプチャした画像に線・矢印・枠線・テキスト等を挿入できる ShareX 風の画像編集機能
+- [ ] **7. Image Annotation Enhancements (`image-annotation-v2`)**: 直線/矢印の Ctrl 45°スナップ、テキスト白袋文字化、クリック位置への複数行テキストボックス直接入力（改行対応）
