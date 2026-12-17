@@ -15,6 +15,7 @@ import {
   clampCoordinate,
   isZeroSizeDrag,
   renderAnnotationsOnCanvas,
+  snapPointTo45Degrees,
 } from "@/features/image-annotation/annotationRenderer";
 import { AttachedImage } from "@/features/image-attach/ImageStrip";
 import { cn } from "@/lib/utils";
@@ -151,7 +152,19 @@ export function ImageAnnotationModal({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!draftShape) return;
-    const pt = toCanvasPoint(e);
+    const rawPt = toCanvasPoint(e);
+    const shouldSnap =
+      e.ctrlKey && (draftShape.tool === "line" || draftShape.tool === "arrow");
+    const pt = shouldSnap
+      ? snapPointTo45Degrees(
+          draftShape.x1,
+          draftShape.y1,
+          rawPt.x,
+          rawPt.y,
+          image.width,
+          image.height
+        )
+      : rawPt;
     setDraftShape((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
   };
 
@@ -317,55 +330,77 @@ export function ImageAnnotationModal({
         </Alert>
       )}
 
-      {pendingTextPos && (
-        <div className="flex items-center gap-2 rounded-md border bg-secondary/40 p-2">
-          <input
-            type="text"
-            autoFocus
-            aria-label="注釈テキスト入力"
-            placeholder="挿入するテキストを入力..."
-            value={pendingText}
-            onChange={(e) => setPendingText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleConfirmText();
-              }
-            }}
-            className="h-8 flex-1 rounded-md border border-input bg-background px-2.5 text-xs"
-          />
-          <Button type="button" size="sm" onClick={handleConfirmText}>
-            配置
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setPendingTextPos(null);
-              setPendingText("");
-            }}
-          >
-            取消
-          </Button>
-        </div>
-      )}
-
       <div className="flex flex-1 items-center justify-center overflow-hidden rounded-md border bg-muted/40 p-2">
-        <canvas
-          ref={canvasRef}
-          width={image.width}
-          height={image.height}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          className="max-h-full max-w-full cursor-crosshair object-contain shadow-sm"
-        />
+        <div className="relative inline-flex max-h-full max-w-full items-center justify-center">
+          <canvas
+            ref={canvasRef}
+            width={image.width}
+            height={image.height}
+            data-testid="annotation-canvas"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            className="max-h-full max-w-full cursor-crosshair object-contain shadow-sm"
+          />
+
+          {pendingTextPos && (
+            <div
+              data-testid="inline-text-box"
+              className="absolute z-10 flex w-56 flex-col gap-1 rounded-md border bg-background/95 p-1.5 shadow-md"
+              style={{
+                left: `${Math.min(72, (pendingTextPos.x / image.width) * 100)}%`,
+                top: `${Math.min(72, (pendingTextPos.y / image.height) * 100)}%`,
+              }}
+            >
+              <textarea
+                autoFocus
+                rows={3}
+                aria-label="注釈テキスト入力"
+                placeholder="テキストを入力（Enter: 改行 / Ctrl+Enter: 確定）"
+                value={pendingText}
+                onChange={(e) => setPendingText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && e.ctrlKey) {
+                    e.preventDefault();
+                    handleConfirmText();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setPendingTextPos(null);
+                    setPendingText("");
+                  }
+                }}
+                className="w-full resize-none rounded border border-input bg-background px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              />
+              <div className="flex justify-end gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={() => {
+                    setPendingTextPos(null);
+                    setPendingText("");
+                  }}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 px-2 text-[11px]"
+                  onClick={handleConfirmText}
+                >
+                  配置
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       <footer className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">
-          {image.width} × {image.height} px / 描画数: {shapes.length}
+          {image.width} × {image.height} px / 描画数: {shapes.length}（直線/矢印は Ctrl で45°固定）
         </span>
         <div className="flex items-center gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>

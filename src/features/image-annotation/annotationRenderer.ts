@@ -27,6 +27,28 @@ export function isZeroSizeDrag(
   return Math.hypot(x2 - x1, y2 - y1) < 3;
 }
 
+export function snapPointTo45Degrees(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  maxWidth: number,
+  maxHeight: number
+): { x: number; y: number } {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) {
+    return { x: x1, y: y1 };
+  }
+  const angle = Math.atan2(dy, dx);
+  const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
+  return {
+    x: clampCoordinate(x1 + Math.cos(snapped) * len, maxWidth),
+    y: clampCoordinate(y1 + Math.sin(snapped) * len, maxHeight),
+  };
+}
+
 function drawMosaicRect(
   ctx: CanvasRenderingContext2D,
   x1: number,
@@ -157,9 +179,21 @@ export function renderAnnotationsOnCanvas(
       case "text":
         if (shape.text) {
           const fontSize = Math.max(16, shape.strokeWidth * 6);
+          const lineHeight = Math.round(fontSize * 1.25);
+          const outlineColor =
+            shape.color.toLowerCase() === "#ffffff" ? "#111827" : "#ffffff";
           ctx.font = `bold ${fontSize}px sans-serif`;
           ctx.textBaseline = "top";
-          ctx.fillText(shape.text, shape.x1, shape.y1);
+          ctx.lineJoin = "round";
+          ctx.miterLimit = 2;
+          ctx.strokeStyle = outlineColor;
+          ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.22));
+          const lines = shape.text.split("\n");
+          lines.forEach((line, index) => {
+            const lineY = shape.y1 + index * lineHeight;
+            ctx.strokeText(line, shape.x1, lineY);
+            ctx.fillText(line, shape.x1, lineY);
+          });
         }
         break;
     }

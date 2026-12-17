@@ -16,11 +16,13 @@ Feature: image-annotation
     Then the launcher window temporarily expands to 920x620 and centers on screen
     And the annotation editor displays the image on a canvas
 
-  Scenario: Draw line, arrow, rectangle, mosaic, and text annotations with Undo
+  Scenario: Draw line, arrow (with Ctrl 45-deg snap), rectangle, mosaic, and outlined multiline text with Undo
     Given the annotation editor is open
-    When the user selects a tool ("line", "arrow", "rect", "mosaic", or "text") with color and stroke width
-    And draws on the canvas
-    Then the shape is added to the shapes stack
+    When the user selects "line" or "arrow" and drags while holding "Ctrl"
+    Then the endpoint snaps to horizontal, vertical, or 45-degree angles
+    When the user selects "text" and clicks on the canvas
+    Then a multiline text box appears directly at the clicked canvas position
+    And pressing "Enter" inserts a newline while "Ctrl+Enter" commits outlined (white-bordered) multiline text
     When the user clicks "戻る" or presses "Ctrl+Z"
     Then the most recent annotation is removed
 

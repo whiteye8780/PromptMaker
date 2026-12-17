@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { PromptEditor } from "@/features/prompt-editor/PromptEditor";
@@ -59,5 +59,46 @@ describe("ImageAnnotationModal & PromptEditor integration", () => {
     expect(
       screen.queryByTestId("image-annotation-modal")
     ).not.toBeInTheDocument();
+  });
+
+  it("opens inline multiline textbox on canvas click and commits on Ctrl+Enter", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "Image",
+      class MockImage {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        set src(_val: string) {
+          setTimeout(() => this.onload?.(), 0);
+        }
+      }
+    );
+
+    render(
+      <ImageAnnotationModal
+        image={sampleImage}
+        onApply={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "テキストツール" }));
+    await new Promise((r) => setTimeout(r, 10));
+    fireEvent.pointerDown(screen.getByTestId("annotation-canvas"), {
+      clientX: 100,
+      clientY: 80,
+    });
+
+    const inlineBox = screen.getByTestId("inline-text-box");
+    expect(inlineBox).toBeInTheDocument();
+
+    const input = screen.getByLabelText("注釈テキスト入力");
+    await user.type(input, "Line1{enter}Line2");
+    expect(input).toHaveValue("Line1\nLine2");
+
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+    expect(screen.queryByTestId("inline-text-box")).not.toBeInTheDocument();
+    expect(screen.getByText(/描画数: 1/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
   });
 });

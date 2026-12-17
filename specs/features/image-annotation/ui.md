@@ -14,7 +14,7 @@ profile: standard
 | Color Picker Swatches | AnnotationEditorState.color | Preset high-contrast colors (red, yellow, blue, green, black, white) | Sets stroke/text color |
 | Stroke Width Selector | AnnotationEditorState.stroke_width | `2px`, `4px`, `8px` | Sets stroke width / font size scale |
 | Undo Button | AnnotationEditorState.shapes | Disabled when `shapes.length == 0` | Removes last drawn shape |
-| Annotation Canvas | AnnotationEditorState.image_id | Scales image cleanly to fit `920x620` viewport while exporting at original pixel resolution | Captures pointer drag or text placement |
+| Annotation Canvas | AnnotationEditorState.image_id | Scales image cleanly to fit `920x620` viewport while exporting at original pixel resolution; `Ctrl` snaps line/arrow to 0/45/90 deg; click opens inline multiline textbox for `text` tool | Captures pointer drag or inline multiline text placement |
 | Cancel Button | - | Label: "キャンセル (Esc)" | Discards edits and restores `680x360` |
 | Apply Button | - | Label: "適用" | Exports composited PNG, updates attachment, restores `680x360` |
 | Annotation Error Banner | AnnotationEditorState.error_message | Visible on image load or export failure | Displays inline error alert |
