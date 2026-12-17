@@ -8,7 +8,12 @@ import {
   UI_CATEGORIES,
   UiGlossaryItem,
 } from "@/features/ui-glossary/uiPresets";
+import {
+  localizeCategory,
+  localizeUiGlossaryItem,
+} from "@/features/ui-glossary/uiPresetsI18n";
 import { UiVisualThumb } from "@/features/ui-glossary/UiVisualThumb";
+import { useI18n } from "@/i18n/LocaleContext";
 import { cn } from "@/lib/utils";
 
 export const MAX_UI_NAME_CHARS = 60;
@@ -41,6 +46,7 @@ export function UiGlossaryPicker({
   onDeleteCustom,
   onClose,
 }: UiGlossaryPickerProps) {
+  const { locale, t } = useI18n();
   const [selectedCategory, setSelectedCategory] = useState<string>("すべて");
   const [searchQuery, setSearchQuery] = useState("");
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -51,8 +57,11 @@ export function UiGlossaryPicker({
   const [localError, setLocalError] = useState<string | null>(null);
 
   const allItems = useMemo(
-    () => [...customItems, ...BUILTIN_UI_GLOSSARY],
-    [customItems]
+    () =>
+      [...customItems, ...BUILTIN_UI_GLOSSARY].map((item) =>
+        localizeUiGlossaryItem(item, locale)
+      ),
+    [customItems, locale]
   );
 
   const filteredItems = useMemo(() => {
@@ -109,7 +118,9 @@ export function UiGlossaryPicker({
         data-testid="ui-glossary-custom-form"
       >
         <header className="flex items-center justify-between gap-2">
-          <h1 className="text-sm font-semibold tracking-tight">独自UIを登録</h1>
+          <h1 className="text-sm font-semibold tracking-tight">
+            {t("registerCustomUiTitle")}
+          </h1>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -121,7 +132,7 @@ export function UiGlossaryPicker({
                 setLocalError(null);
               }}
             >
-              戻る
+              {t("back")}
             </Button>
             <Button
               type="button"
@@ -129,7 +140,7 @@ export function UiGlossaryPicker({
               disabled={loading}
               onClick={() => void handleSaveCustomForm()}
             >
-              保存
+              {t("save")}
             </Button>
           </div>
         </header>
@@ -142,7 +153,7 @@ export function UiGlossaryPicker({
 
         <div className="flex flex-col gap-2.5 text-xs">
           <label className="flex flex-col gap-1">
-            <span className="font-medium">カテゴリ</span>
+            <span className="font-medium">{t("categoryLabel")}</span>
             <select
               aria-label="UIカテゴリ"
               value={draftCategory}
@@ -151,18 +162,18 @@ export function UiGlossaryPicker({
             >
               {UI_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {localizeCategory(cat, locale)}
                 </option>
               ))}
             </select>
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="font-medium">UI名 (必須)</span>
+            <span className="font-medium">{t("customUiNameLabel")}</span>
             <input
               type="text"
               aria-label="独自UI名"
-              placeholder="例: スケルトンカード、フローティング検索バー"
+              placeholder={t("customUiNamePlaceholder")}
               value={draftName}
               onChange={(e) => setDraftName(e.target.value)}
               className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
@@ -170,11 +181,11 @@ export function UiGlossaryPicker({
           </label>
 
           <label className="flex flex-col gap-1">
-            <span className="font-medium">特徴・説明</span>
+            <span className="font-medium">{t("customUiDescLabel")}</span>
             <Textarea
               rows={3}
               aria-label="独自UI説明"
-              placeholder="AIに伝えたい見た目や振る舞いの説明..."
+              placeholder={t("customUiDescPlaceholder")}
               value={draftDesc}
               onChange={(e) => setDraftDesc(e.target.value)}
               className="resize-none text-xs"
@@ -193,12 +204,12 @@ export function UiGlossaryPicker({
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h1 className="text-sm font-semibold tracking-tight">
-            UI用語 ({allItems.length})
+            {t("uiGlossaryBtn")} ({allItems.length})
           </h1>
           <span className="text-[11px] text-muted-foreground">
             {mode === "annotate"
-              ? "クリックで画像へUI名ラベルを配置"
-              : "クリックで入力欄へUI名と説明を挿入"}
+              ? t("glossaryAnnotateHint")
+              : t("glossaryInsertHint")}
           </span>
         </div>
 
@@ -208,7 +219,7 @@ export function UiGlossaryPicker({
             <input
               type="text"
               aria-label="UI用語検索"
-              placeholder="UI名・特徴で検索..."
+              placeholder={t("glossarySearchPlaceholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="h-8 w-44 rounded-md border border-input bg-background pl-7 pr-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -220,7 +231,7 @@ export function UiGlossaryPicker({
             disabled={loading}
             onClick={() => setShowCustomForm(true)}
           >
-            独自UI登録
+            {t("registerCustomUi")}
           </Button>
           <Button
             type="button"
@@ -228,7 +239,7 @@ export function UiGlossaryPicker({
             size="sm"
             onClick={onClose}
           >
-            戻る (Esc)
+            {t("backEsc")}
           </Button>
         </div>
       </header>
@@ -246,7 +257,9 @@ export function UiGlossaryPicker({
                 : "bg-secondary text-secondary-foreground hover:bg-secondary/80"
             )}
           >
-            {cat}
+            {cat === "すべて"
+              ? t("categoryAll")
+              : localizeCategory(cat, locale)}
           </button>
         ))}
       </div>
@@ -262,7 +275,7 @@ export function UiGlossaryPicker({
           className="flex flex-1 flex-col items-center justify-center gap-2 rounded-md border border-dashed text-xs text-muted-foreground"
           data-testid="ui-glossary-empty"
         >
-          <span>該当するUIが見つかりません</span>
+          <span>{t("noUiFound")}</span>
           <Button
             type="button"
             variant="secondary"
@@ -272,7 +285,7 @@ export function UiGlossaryPicker({
               setSelectedCategory("すべて");
             }}
           >
-            検索条件をリセット
+            {t("resetSearch")}
           </Button>
         </div>
       ) : (
@@ -298,7 +311,7 @@ export function UiGlossaryPicker({
                     {item.name}
                   </span>
                   <span className="shrink-0 rounded bg-secondary px-1 py-0.5 text-[10px] text-muted-foreground">
-                    {item.category}
+                    {localizeCategory(item.category, locale)}
                   </span>
                 </div>
                 <p className="line-clamp-2 text-[11px] leading-snug text-muted-foreground">

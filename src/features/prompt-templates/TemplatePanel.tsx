@@ -6,6 +6,7 @@ import {
   expandTemplateContent,
   extractTemplateVariables,
 } from "@/features/prompt-templates/templateVars";
+import { useI18n } from "@/i18n/LocaleContext";
 
 export const MAX_TEMPLATE_TITLE_CHARS = 80;
 export const MAX_TEMPLATE_CONTENT_CHARS = 20_000;
@@ -42,6 +43,7 @@ export function TemplatePanel({
   onDelete,
   onClose,
 }: TemplatePanelProps) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<PanelMode>("list");
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -157,7 +159,7 @@ export function TemplatePanel({
       >
         <header className="flex items-center justify-between gap-2">
           <h1 className="text-sm font-semibold tracking-tight">
-            {editingId ? "テンプレート編集" : "テンプレート新規作成"}
+            {editingId ? t("templateEditTitle") : t("templateNewTitle")}
           </h1>
           <div className="flex items-center gap-2">
             <Button
@@ -170,7 +172,7 @@ export function TemplatePanel({
                 setLocalError(null);
               }}
             >
-              キャンセル (Esc)
+              {t("cancelEsc")}
             </Button>
             <Button
               type="button"
@@ -178,7 +180,7 @@ export function TemplatePanel({
               disabled={loading}
               onClick={() => void handleSaveTemplate()}
             >
-              保存
+              {t("save")}
             </Button>
           </div>
         </header>
@@ -191,16 +193,16 @@ export function TemplatePanel({
 
         <input
           type="text"
-          aria-label="テンプレートタイトル"
-          placeholder="タイトル（例: コードレビュー）"
+          aria-label={t("templateTitleAria")}
+          placeholder={t("templateTitlePlaceholder")}
           className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={draftTitle}
           onChange={(e) => setDraftTitle(e.target.value)}
         />
 
         <Textarea
-          aria-label="テンプレート本文"
-          placeholder="本文を入力（{{変数名}} で差し込み箇所を指定できます）"
+          aria-label={t("templateContentAria")}
+          placeholder={t("templateContentPlaceholder")}
           className="flex-1 resize-none text-sm"
           value={draftContent}
           onChange={(e) => setDraftContent(e.target.value)}
@@ -217,7 +219,7 @@ export function TemplatePanel({
       >
         <header className="flex items-center justify-between gap-2">
           <h1 className="truncate text-sm font-semibold tracking-tight">
-            変数入力: {fillingTemplate.title}
+            {t("varFillTitle")}: {fillingTemplate.title}
           </h1>
           <div className="flex items-center gap-2">
             <Button
@@ -229,10 +231,10 @@ export function TemplatePanel({
                 setLocalError(null);
               }}
             >
-              戻る (Esc)
+              {t("backEsc")}
             </Button>
             <Button type="button" size="sm" onClick={handleSubmitFill}>
-              挿入する
+              {t("insertBtn")}
             </Button>
           </div>
         </header>
@@ -270,7 +272,7 @@ export function TemplatePanel({
     >
       <header className="flex items-center justify-between gap-2">
         <h1 className="text-sm font-semibold tracking-tight">
-          テンプレート ({items.length})
+          {t("templatesTitle")} ({items.length})
         </h1>
         <div className="flex items-center gap-2">
           <Button
@@ -279,7 +281,7 @@ export function TemplatePanel({
             disabled={loading}
             onClick={startCreate}
           >
-            新規作成
+            {t("newCreate")}
           </Button>
           <Button
             type="button"
@@ -287,7 +289,7 @@ export function TemplatePanel({
             size="sm"
             onClick={onClose}
           >
-            戻る (Esc)
+            {t("backEsc")}
           </Button>
         </div>
       </header>
@@ -303,14 +305,14 @@ export function TemplatePanel({
           className="flex flex-1 items-center justify-center text-xs text-muted-foreground"
           data-testid="template-loading"
         >
-          テンプレートを読み込み中...
+          {t("loadingTemplates")}
         </div>
       ) : items.length === 0 ? (
         <div
           className="flex flex-1 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground"
           data-testid="template-empty"
         >
-          テンプレートはありません
+          {t("emptyTemplates")}
         </div>
       ) : (
         <ul className="flex-1 divide-y overflow-y-auto rounded-md border">
@@ -332,7 +334,7 @@ export function TemplatePanel({
                     </span>
                     {varCount > 0 && (
                       <span className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-secondary-foreground">
-                        変数: {varCount}
+                        {t("varBadge")}: {varCount}
                       </span>
                     )}
                   </div>
@@ -349,7 +351,7 @@ export function TemplatePanel({
                     disabled={loading}
                     onClick={() => startEdit(tpl)}
                   >
-                    編集
+                    {t("edit")}
                   </Button>
                   <Button
                     type="button"
@@ -358,7 +360,7 @@ export function TemplatePanel({
                     disabled={loading}
                     onClick={() => void onDelete(tpl.id)}
                   >
-                    削除
+                    {t("delete")}
                   </Button>
                 </div>
               </li>

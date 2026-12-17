@@ -1,0 +1,32 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    LanguagePreference:
+      type: string
+      enum:
+        - auto
+        - ja
+        - en
+        - zh
+      default: auto
+    ResolvedLocale:
+      type: string
+      enum:
+        - ja
+        - en
+        - zh
+      default: ja
+    LocaleState:
+      type: object
+      required:
+        - preference
+        - resolved_locale
+      properties:
+        preference:
+          $ref: "#/components/schemas/LanguagePreference"
+        resolved_locale:
+          $ref: "#/components/schemas/ResolvedLocale"
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500

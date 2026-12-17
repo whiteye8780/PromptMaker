@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/LocaleContext";
+import { LanguagePreference } from "@/i18n/translations";
 
 export interface AppSettings {
   summon_shortcut: string;
   paste_shortcut: string;
   history_max_items: number;
   auto_start: boolean;
+  language?: LanguagePreference | string;
   error_message?: string | null;
 }
 
@@ -15,6 +18,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   paste_shortcut: "Ctrl+Alt+V",
   history_max_items: 20,
   auto_start: false,
+  language: "auto",
   error_message: null,
 };
 
@@ -73,6 +77,7 @@ export function SettingsPanel({
   onSave,
   onClose,
 }: SettingsPanelProps) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState<AppSettings>(initialSettings);
   const [capturing, setCapturing] = useState<"summon" | "paste" | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -161,7 +166,9 @@ export function SettingsPanel({
       data-testid="settings-panel"
     >
       <header className="flex items-center justify-between gap-2">
-        <h1 className="text-sm font-semibold tracking-tight">設定</h1>
+        <h1 className="text-sm font-semibold tracking-tight">
+          {t("settingsTitle")}
+        </h1>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -170,7 +177,7 @@ export function SettingsPanel({
             disabled={saving}
             onClick={handleReset}
           >
-            初期値に戻す
+            {t("resetDefaults")}
           </Button>
           <Button
             type="button"
@@ -179,7 +186,7 @@ export function SettingsPanel({
             disabled={saving}
             onClick={onClose}
           >
-            戻る (Esc)
+            {t("backEsc")}
           </Button>
         </div>
       </header>
@@ -192,7 +199,30 @@ export function SettingsPanel({
 
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto text-xs">
         <div className="flex items-center justify-between gap-4">
-          <span className="font-medium text-foreground">起動ショートカット</span>
+          <label htmlFor="app-language" className="font-medium text-foreground">
+            {t("languageLabel")}
+          </label>
+          <select
+            id="app-language"
+            aria-label={t("languageLabel")}
+            disabled={saving}
+            value={draft.language ?? "auto"}
+            onChange={(e) =>
+              setDraft((prev) => ({ ...prev, language: e.target.value }))
+            }
+            className="h-8 w-56 rounded-md border border-input bg-background px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="auto">{t("languageAuto")}</option>
+            <option value="ja">日本語</option>
+            <option value="en">English</option>
+            <option value="zh">简体中文</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <span className="font-medium text-foreground">
+            {t("summonShortcutLabel")}
+          </span>
           <button
             type="button"
             aria-label="起動ショートカット設定"
@@ -205,13 +235,15 @@ export function SettingsPanel({
             className="h-8 w-56 rounded-md border border-input bg-background px-3 text-left font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {capturing === "summon"
-              ? "キーを押してください..."
+              ? t("pressKeyPrompt")
               : draft.summon_shortcut}
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-4">
-          <span className="font-medium text-foreground">貼付ショートカット</span>
+          <span className="font-medium text-foreground">
+            {t("pasteShortcutLabel")}
+          </span>
           <button
             type="button"
             aria-label="貼付ショートカット設定"
@@ -224,7 +256,7 @@ export function SettingsPanel({
             className="h-8 w-56 rounded-md border border-input bg-background px-3 text-left font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {capturing === "paste"
-              ? "キーを押してください..."
+              ? t("pressKeyPrompt")
               : draft.paste_shortcut}
           </button>
         </div>
@@ -234,7 +266,7 @@ export function SettingsPanel({
             htmlFor="history-max-items"
             className="font-medium text-foreground"
           >
-            履歴の保存上限件数 (1〜500)
+            {t("historyMaxLabel")}
           </label>
           <input
             id="history-max-items"
@@ -264,7 +296,7 @@ export function SettingsPanel({
             className="h-4 w-4 rounded border-input"
           />
           <span className="font-medium text-foreground">
-            Windows 起動時に自動起動する
+            {t("autoStartLabel")}
           </span>
         </label>
       </div>
@@ -276,7 +308,7 @@ export function SettingsPanel({
           disabled={saving}
           onClick={() => void handleSave()}
         >
-          {saving ? "保存中..." : "保存"}
+          {saving ? t("saving") : t("save")}
         </Button>
       </footer>
     </div>

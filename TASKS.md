@@ -10,3 +10,4 @@
 - [x] **7. Image Annotation Enhancements (`image-annotation-v2`)**: 直線/矢印の Ctrl 45°スナップ、テキスト白袋文字化、クリック位置への複数行テキストボックス直接入力（改行対応）
 - [x] **8. Annotation Object Editing (`image-annotation-select`)**: 挿入済みオブジェクトの選択・移動・端点/サイズ変更・テキスト再編集・色/太さ変更・削除および全操作 Undo 対応
 - [x] **9. UI Glossary & Visual Picker (`ui-glossary`)**: UI設計160選（8カテゴリ）のビジュアル図解付きピッカー。画像編集時のUI名ラベル配置・プロンプト本文挿入・独自用語登録に対応
+- [x] **10. Multi-language Support (`i18n`)**: 日本語・英語・中国語（簡体字）の 3 言語対応（OS 言語自動判定＋設定切替＋160選 UI 用語多言語化＋トレイメニュー連動）

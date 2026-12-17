@@ -29,6 +29,7 @@ import { AttachedImage } from "@/features/image-attach/ImageStrip";
 import { buildUiDiagramSvgDataUrl } from "@/features/ui-glossary/uiDiagramSvg";
 import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
 import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
+import { useI18n } from "@/i18n/LocaleContext";
 import { cn } from "@/lib/utils";
 
 const PRESET_COLORS = [
@@ -40,10 +41,10 @@ const PRESET_COLORS = [
   { label: "白", value: "#ffffff" },
 ];
 
-const STROKE_WIDTHS = [
-  { label: "細", value: 2 },
-  { label: "中", value: 4 },
-  { label: "太", value: 8 },
+const STROKE_WIDTH_KEYS = [
+  { key: "strokeThin" as const, value: 2 },
+  { key: "strokeMed" as const, value: 4 },
+  { key: "strokeThick" as const, value: 8 },
 ];
 
 type DragInteraction =
@@ -92,6 +93,7 @@ export function ImageAnnotationModal({
 }: ImageAnnotationModalProps) {
   const [activeTool, setActiveTool] = useState<AnnotationTool>("arrow");
   const [color, setColor] = useState("#ef4444");
+  const { t } = useI18n();
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [shapes, setShapes] = useState<AnnotationShape[]>([]);
   const [historyStack, setHistoryStack] = useState<AnnotationShape[][]>([]);
@@ -552,8 +554,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "select" ? "default" : "ghost"}
             size="sm"
-            aria-label="選択・移動ツール"
-            title="選択・移動・サイズ変更 (テキストはダブルクリックで再編集)"
+            aria-label={t("toolSelect")}
+            title={t("toolSelect")}
             onClick={() => handleSelectTool("select")}
           >
             <MousePointer2 className="h-3.5 w-3.5" />
@@ -562,8 +564,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "line" ? "default" : "ghost"}
             size="sm"
-            aria-label="直線ツール"
-            title="直線 (Ctrlで45°固定)"
+            aria-label={t("toolLine")}
+            title={t("toolLine")}
             onClick={() => handleSelectTool("line")}
           >
             <Minus className="h-3.5 w-3.5" />
@@ -572,8 +574,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "arrow" ? "default" : "ghost"}
             size="sm"
-            aria-label="矢印ツール"
-            title="矢印 (Ctrlで45°固定)"
+            aria-label={t("toolArrow")}
+            title={t("toolArrow")}
             onClick={() => handleSelectTool("arrow")}
           >
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -582,8 +584,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "rect" ? "default" : "ghost"}
             size="sm"
-            aria-label="枠線ツール"
-            title="枠線 (矩形)"
+            aria-label={t("toolRect")}
+            title={t("toolRect")}
             onClick={() => handleSelectTool("rect")}
           >
             <Square className="h-3.5 w-3.5" />
@@ -592,8 +594,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "text" ? "default" : "ghost"}
             size="sm"
-            aria-label="テキストツール"
-            title="テキスト"
+            aria-label={t("toolText")}
+            title={t("toolText")}
             onClick={() => handleSelectTool("text")}
           >
             <Type className="h-3.5 w-3.5" />
@@ -602,8 +604,8 @@ export function ImageAnnotationModal({
             type="button"
             variant={activeTool === "mosaic" ? "default" : "ghost"}
             size="sm"
-            aria-label="モザイクツール"
-            title="モザイク"
+            aria-label={t("toolMosaic")}
+            title={t("toolMosaic")}
             onClick={() => handleSelectTool("mosaic")}
           >
             <Grid2x2 className="h-3.5 w-3.5" />
@@ -612,12 +614,12 @@ export function ImageAnnotationModal({
             type="button"
             variant="secondary"
             size="sm"
-            aria-label="UI用語を配置"
-            title="UI設計160選から用語を選んで配置"
+            aria-label={t("placeUiTermAria")}
+            title={t("placeUiTermAria")}
             onClick={() => setGlossaryOpen(true)}
           >
             <BookOpen className="h-3.5 w-3.5" />
-            UI用語
+            {t("placeUiTermBtn")}
           </Button>
 
           <span className="mx-1.5 h-5 w-px bg-border" />
@@ -642,7 +644,7 @@ export function ImageAnnotationModal({
           <span className="mx-1.5 h-5 w-px bg-border" />
 
           <div className="flex items-center gap-1">
-            {STROKE_WIDTHS.map((w) => (
+            {STROKE_WIDTH_KEYS.map((w) => (
               <Button
                 key={w.value}
                 type="button"
@@ -651,7 +653,7 @@ export function ImageAnnotationModal({
                 className="h-7 px-2 text-xs"
                 onClick={() => handleStrokeWidthChange(w.value)}
               >
-                {w.label}
+                {t(w.key)}
               </Button>
             ))}
           </div>
@@ -663,11 +665,11 @@ export function ImageAnnotationModal({
               type="button"
               variant="destructive"
               size="sm"
-              aria-label="選択オブジェクトを削除"
+              aria-label={t("deleteSelectedAria")}
               onClick={handleDeleteSelected}
             >
               <Trash2 className="h-3.5 w-3.5" />
-              削除
+              {t("deleteSelected")}
             </Button>
           )}
           <Button
@@ -675,11 +677,11 @@ export function ImageAnnotationModal({
             variant="secondary"
             size="sm"
             disabled={historyStack.length === 0}
-            aria-label="描画を戻す"
+            aria-label={t("undoDrawAria")}
             onClick={handleUndo}
           >
             <Undo2 className="h-3.5 w-3.5" />
-            戻る
+            {t("back")}
           </Button>
         </div>
       </header>
@@ -719,8 +721,8 @@ export function ImageAnnotationModal({
               <textarea
                 autoFocus
                 rows={3}
-                aria-label="注釈テキスト入力"
-                placeholder="テキストを入力（Enter: 改行 / Ctrl+Enter: 確定）"
+                aria-label={t("inlineTextAria")}
+                placeholder={t("inlineTextPlaceholder")}
                 value={pendingText}
                 onChange={(e) => setPendingText(e.target.value)}
                 onKeyDown={(e) => {
@@ -748,7 +750,7 @@ export function ImageAnnotationModal({
                     setPendingText("");
                   }}
                 >
-                  取消
+                  {t("cancelShort")}
                 </Button>
                 <Button
                   type="button"
@@ -756,7 +758,7 @@ export function ImageAnnotationModal({
                   className="h-6 px-2 text-[11px]"
                   onClick={handleConfirmText}
                 >
-                  配置
+                  {t("place")}
                 </Button>
               </div>
             </div>
@@ -766,11 +768,11 @@ export function ImageAnnotationModal({
 
       <footer className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">
-          {image.width} × {image.height} px / 描画数: {shapes.length}（選択ツールで移動・サイズ変更・Delete削除）
+          {image.width} × {image.height} px / {t("drawCountLabel")}: {shapes.length}（{t("annotationHint")}）
         </span>
         <div className="flex items-center gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
-            キャンセル (Esc)
+            {t("cancelEsc")}
           </Button>
           <Button
             type="button"
@@ -778,7 +780,7 @@ export function ImageAnnotationModal({
             disabled={loading || !!errorMessage}
             onClick={handleApply}
           >
-            適用
+            {t("apply")}
           </Button>
         </div>
       </footer>

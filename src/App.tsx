@@ -10,6 +10,7 @@ import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
 import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
+import { LocaleProvider } from "@/i18n/LocaleContext";
 
 interface TrayAndHotkeyState {
   shortcut: string;
@@ -310,38 +311,40 @@ export function App() {
   };
 
   return (
-    <PromptEditor
-      onPaste={handlePaste}
-      onHide={handleHide}
-      hotkeyError={hotkeyError}
-      focusTrigger={focusTrigger}
-      historyItems={historyItems}
-      historyLoading={historyLoading}
-      historyError={historyError}
-      onOpenHistory={refreshHistory}
-      onDeleteHistoryItem={handleDeleteHistoryItem}
-      onClearHistory={handleClearHistory}
-      templateItems={templateItems}
-      templateLoading={templateLoading}
-      templateError={templateError}
-      onOpenTemplates={refreshTemplates}
-      onSaveTemplate={handleSaveTemplate}
-      onDeleteTemplate={handleDeleteTemplate}
-      appSettings={appSettings}
-      settingsSaving={settingsSaving}
-      settingsError={settingsError}
-      openSettingsTrigger={openSettingsTrigger}
-      onOpenSettings={refreshSettings}
-      onSaveSettings={handleSaveSettings}
-      onPasteImage={handlePasteImage}
-      onCaptureScreenshot={handleCaptureScreenshot}
-      customUiItems={customUiItems}
-      uiGlossaryLoading={uiGlossaryLoading}
-      uiGlossaryError={uiGlossaryError}
-      onOpenUiGlossary={refreshUiGlossary}
-      onSaveCustomUi={handleSaveCustomUi}
-      onDeleteCustomUi={handleDeleteCustomUi}
-    />
+    <LocaleProvider preference={appSettings.language ?? "auto"}>
+      <PromptEditor
+        onPaste={handlePaste}
+        onHide={handleHide}
+        hotkeyError={hotkeyError}
+        focusTrigger={focusTrigger}
+        historyItems={historyItems}
+        historyLoading={historyLoading}
+        historyError={historyError}
+        onOpenHistory={refreshHistory}
+        onDeleteHistoryItem={handleDeleteHistoryItem}
+        onClearHistory={handleClearHistory}
+        templateItems={templateItems}
+        templateLoading={templateLoading}
+        templateError={templateError}
+        onOpenTemplates={refreshTemplates}
+        onSaveTemplate={handleSaveTemplate}
+        onDeleteTemplate={handleDeleteTemplate}
+        appSettings={appSettings}
+        settingsSaving={settingsSaving}
+        settingsError={settingsError}
+        openSettingsTrigger={openSettingsTrigger}
+        onOpenSettings={refreshSettings}
+        onSaveSettings={handleSaveSettings}
+        onPasteImage={handlePasteImage}
+        onCaptureScreenshot={handleCaptureScreenshot}
+        customUiItems={customUiItems}
+        uiGlossaryLoading={uiGlossaryLoading}
+        uiGlossaryError={uiGlossaryError}
+        onOpenUiGlossary={refreshUiGlossary}
+        onSaveCustomUi={handleSaveCustomUi}
+        onDeleteCustomUi={handleDeleteCustomUi}
+      />
+    </LocaleProvider>
   );
 }
 

@@ -27,6 +27,7 @@ import { ImageAnnotationModal } from "@/features/image-annotation/ImageAnnotatio
 import { renderUiGlossaryItemToPng } from "@/features/ui-glossary/uiDiagramSvg";
 import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
 import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
+import { useI18n } from "@/i18n/LocaleContext";
 import {
   HistoryPanel,
   PromptHistoryItem,
@@ -127,6 +128,7 @@ export function PromptEditor({
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
+  const { t } = useI18n();
   const [redoStack, setRedoStack] = useState<string[]>([]);
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([]);
   const [capturingImage, setCapturingImage] = useState(false);
@@ -595,7 +597,7 @@ export function PromptEditor({
     <div className="flex h-screen w-screen flex-col gap-2.5 bg-background p-4">
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h1 className="text-sm font-semibold tracking-tight">PromptMaker</h1>
+          <h1 className="text-sm font-semibold tracking-tight">{t("appTitle")}</h1>
           <div className="flex items-center gap-0.5 border-l pl-2">
             <Button
               type="button"
@@ -603,8 +605,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canFormat}
-              aria-label="コードブロック (Ctrl+Shift+K)"
-              title="コードブロック (Ctrl+Shift+K)"
+              aria-label={t("codeBlockTooltip")}
+              title={t("codeBlockTooltip")}
               onClick={() => handleFormat("code_block")}
             >
               <Code2 className="h-3.5 w-3.5" />
@@ -615,8 +617,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canFormat}
-              aria-label="引用 (Ctrl+Shift+Q)"
-              title="引用 (Ctrl+Shift+Q)"
+              aria-label={t("quoteTooltip")}
+              title={t("quoteTooltip")}
               onClick={() => handleFormat("quote")}
             >
               <Quote className="h-3.5 w-3.5" />
@@ -627,8 +629,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canFormat}
-              aria-label="箇条書き (Ctrl+Shift+L)"
-              title="箇条書き (Ctrl+Shift+L)"
+              aria-label={t("bulletListTooltip")}
+              title={t("bulletListTooltip")}
               onClick={() => handleFormat("bullet_list")}
             >
               <List className="h-3.5 w-3.5" />
@@ -640,8 +642,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canUndo}
-              aria-label="戻る (Ctrl+Z)"
-              title="戻る (Ctrl+Z)"
+              aria-label={t("undoTooltip")}
+              title={t("undoTooltip")}
               onClick={handleUndo}
             >
               <Undo2 className="h-3.5 w-3.5" />
@@ -652,8 +654,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canRedo}
-              aria-label="先へ (Ctrl+Y)"
-              title="先へ (Ctrl+Y)"
+              aria-label={t("redoTooltip")}
+              title={t("redoTooltip")}
               onClick={handleRedo}
             >
               <Redo2 className="h-3.5 w-3.5" />
@@ -665,8 +667,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canAttachImage}
-              aria-label="クリップボード画像を添付"
-              title="クリップボード画像を添付 (最大4枚)"
+              aria-label={t("attachImageTooltip")}
+              title={t("attachImageTooltip")}
               onClick={() => void handlePasteImageAction()}
             >
               <ImagePlus className="h-3.5 w-3.5" />
@@ -677,8 +679,8 @@ export function PromptEditor({
               size="sm"
               className="h-7 w-7 px-0"
               disabled={!canAttachImage}
-              aria-label="スクリーンショット撮影"
-              title="スクリーンショット撮影 (全画面/ウィンドウ/矩形)"
+              aria-label={t("captureScreenshotTooltip")}
+              title={t("captureScreenshotTooltip")}
               onClick={() => void handleCaptureScreenshotAction()}
             >
               <Scissors className="h-3.5 w-3.5" />
@@ -694,7 +696,7 @@ export function PromptEditor({
             disabled={isPasting}
             onClick={handleOpenGlossary}
           >
-            UI用語
+            {t("uiGlossaryBtn")}
           </Button>
           <Button
             type="button"
@@ -703,7 +705,7 @@ export function PromptEditor({
             disabled={isPasting}
             onClick={handleOpenTemplates}
           >
-            テンプレート
+            {t("templatesBtn")}
           </Button>
           <Button
             type="button"
@@ -712,7 +714,7 @@ export function PromptEditor({
             disabled={isPasting}
             onClick={handleOpenHistory}
           >
-            履歴 ({historyItems.length})
+            {t("historyBtn")} ({historyItems.length})
           </Button>
           <Button
             type="button"
@@ -720,8 +722,8 @@ export function PromptEditor({
             size="sm"
             className="h-8 w-8 px-0"
             disabled={isPasting}
-            aria-label="設定"
-            title="設定"
+            aria-label={t("settingsBtn")}
+            title={t("settingsBtn")}
             onClick={handleOpenSettings}
           >
             <Settings className="h-4 w-4" />
@@ -755,17 +757,15 @@ export function PromptEditor({
 
       {isOverLimit && (
         <Alert variant="destructive" data-testid="boundary-warning-banner">
-          文字数上限（{MAX_PROMPT_CHARS.toLocaleString()}文字）を超えています。
+          {t("charLimitExceeded")}
         </Alert>
       )}
 
       <Textarea
         ref={textareaRef}
-        aria-label="プロンプト入力欄"
+        aria-label={t("editorAriaLabel")}
         className="flex-1 resize-none text-sm leading-relaxed"
-        placeholder={
-          "ここにプロンプトを入力してください...\n（Enter で改行 / Ctrl+Enter で確定 → 貼付先で Ctrl+Alt+V で貼付）"
-        }
+        placeholder={t("editorPlaceholder")}
         value={text}
         readOnly={isBusy}
         onChange={(e) => commitTextChange(e.target.value)}
@@ -788,7 +788,7 @@ export function PromptEditor({
             isOverLimit ? "font-semibold text-destructive" : "text-muted-foreground"
           )}
         >
-          {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} 文字
+          {charCount.toLocaleString()} / {MAX_PROMPT_CHARS.toLocaleString()} {t("charCountUnit")}
         </span>
 
         <div className="flex items-center gap-2">
@@ -799,7 +799,7 @@ export function PromptEditor({
             disabled={(text.length === 0 && attachedImages.length === 0) || isBusy}
             onClick={handleClear}
           >
-            クリア
+            {t("clear")}
           </Button>
           <Button
             type="button"
@@ -808,7 +808,7 @@ export function PromptEditor({
             disabled={isBusy}
             onClick={() => void handleCancel()}
           >
-            キャンセル (Esc)
+            {t("cancelEsc")}
           </Button>
           <Button
             type="button"
@@ -816,7 +816,7 @@ export function PromptEditor({
             disabled={!canConfirm}
             onClick={() => void handleConfirm()}
           >
-            {isPasting ? "確定中..." : "入力確定 (Ctrl+Enter)"}
+            {isPasting ? t("confirming") : t("confirmCtrlEnter")}
           </Button>
         </div>
       </footer>

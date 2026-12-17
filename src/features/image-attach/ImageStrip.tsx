@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { useI18n } from "@/i18n/LocaleContext";
 
 export const MAX_ATTACHED_IMAGES = 4;
 
@@ -28,6 +29,7 @@ export function ImageStrip({
   onRemove,
   onEdit,
 }: ImageStripProps) {
+  const { t } = useI18n();
   if (images.length === 0) {
     return null;
   }
@@ -62,7 +64,7 @@ export function ImageStrip({
           <button
             type="button"
             disabled={disabled}
-            aria-label="画像を削除"
+            aria-label={t("removeImageAria")}
             onClick={() => onRemove(img.id)}
             className="absolute right-1 top-1 rounded p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
           >

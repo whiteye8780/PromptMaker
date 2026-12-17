@@ -8,8 +8,13 @@ use crate::history::{
     update_history_max_items, DEFAULT_MAX_HISTORY_ITEMS, MAX_HISTORY_ITEMS, MIN_HISTORY_ITEMS,
 };
 use crate::tray_hotkey::{
-    register_shortcuts_from_settings, DEFAULT_SHORTCUT_LABEL, PASTE_SHORTCUT_LABEL,
+    register_shortcuts_from_settings, update_tray_menu_locale, DEFAULT_SHORTCUT_LABEL,
+    PASTE_SHORTCUT_LABEL,
 };
+
+fn default_language() -> String {
+    "auto".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppSettings {
@@ -17,6 +22,8 @@ pub struct AppSettings {
     pub paste_shortcut: String,
     pub history_max_items: usize,
     pub auto_start: bool,
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default)]
     pub error_message: Option<String>,
 }
@@ -28,6 +35,7 @@ impl Default for AppSettings {
             paste_shortcut: PASTE_SHORTCUT_LABEL.to_string(),
             history_max_items: DEFAULT_MAX_HISTORY_ITEMS,
             auto_start: false,
+            language: default_language(),
             error_message: None,
         }
     }
@@ -144,6 +152,15 @@ pub fn parse_shortcut_str(raw: &str) -> Result<Shortcut, String> {
     Ok(Shortcut::new(Some(mods), code))
 }
 
+pub fn normalize_language_pref(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "ja" => "ja".to_string(),
+        "en" => "en".to_string(),
+        "zh" => "zh".to_string(),
+        _ => "auto".to_string(),
+    }
+}
+
 pub fn validate_settings(settings: &AppSettings) -> Result<(), String> {
     parse_shortcut_str(&settings.summon_shortcut)?;
     parse_shortcut_str(&settings.paste_shortcut)?;
@@ -202,6 +219,7 @@ pub fn save_settings_to_path(path: &Path, settings: &AppSettings) -> Result<(), 
         paste_shortcut: settings.paste_shortcut.trim().to_string(),
         history_max_items: settings.history_max_items,
         auto_start: settings.auto_start,
+        language: normalize_language_pref(&settings.language),
         error_message: None,
     };
     let json = serde_json::to_string_pretty(&clean)
@@ -358,7 +376,11 @@ pub fn save_and_apply_settings<R: Runtime>(
         };
     }
 
+    let normalized_lang = normalize_language_pref(&incoming.language);
+    let _ = update_tray_menu_locale(app, &normalized_lang);
+
     AppSettings {
+        language: normalized_lang,
         error_message: None,
         ..incoming
     }
@@ -417,6 +439,7 @@ mod tests {
             paste_shortcut: "Ctrl+Shift+Y".to_string(),
             history_max_items: 50,
             auto_start: true,
+            language: "en".to_string(),
             error_message: None,
         };
 

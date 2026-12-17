@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/i18n/LocaleContext";
 
 export interface PromptHistoryItem {
   id: string;
@@ -28,6 +29,8 @@ export function HistoryPanel({
   onClear,
   onClose,
 }: HistoryPanelProps) {
+  const { locale, t } = useI18n();
+  const dateLocale = locale === "zh" ? "zh-CN" : locale === "en" ? "en-US" : "ja-JP";
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -46,7 +49,7 @@ export function HistoryPanel({
     >
       <header className="flex items-center justify-between gap-2">
         <h1 className="text-sm font-semibold tracking-tight">
-          履歴 ({items.length})
+          {t("historyTitle")} ({items.length})
         </h1>
         <div className="flex items-center gap-2">
           <Button
@@ -56,7 +59,7 @@ export function HistoryPanel({
             disabled={items.length === 0 || loading}
             onClick={onClear}
           >
-            全消去
+            {t("clearAll")}
           </Button>
           <Button
             type="button"
@@ -64,7 +67,7 @@ export function HistoryPanel({
             size="sm"
             onClick={onClose}
           >
-            戻る (Esc)
+            {t("backEsc")}
           </Button>
         </div>
       </header>
@@ -80,14 +83,14 @@ export function HistoryPanel({
           className="flex flex-1 items-center justify-center text-xs text-muted-foreground"
           data-testid="history-loading"
         >
-          履歴を読み込み中...
+          {t("loadingHistory")}
         </div>
       ) : items.length === 0 ? (
         <div
           className="flex flex-1 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground"
           data-testid="history-empty"
         >
-          履歴はまだありません
+          {t("emptyHistory")}
         </div>
       ) : (
         <ul className="flex-1 divide-y overflow-y-auto rounded-md border">
@@ -105,7 +108,7 @@ export function HistoryPanel({
                   {item.preview || item.text}
                 </p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {new Date(item.created_at_ms).toLocaleString("ja-JP")}
+                  {new Date(item.created_at_ms).toLocaleString(dateLocale)}
                 </p>
               </button>
               <Button
@@ -113,10 +116,10 @@ export function HistoryPanel({
                 variant="ghost"
                 size="sm"
                 disabled={loading}
-                aria-label="履歴を削除"
+                aria-label={t("deleteHistoryItemAria")}
                 onClick={() => onDelete(item.id)}
               >
-                削除
+                {t("delete")}
               </Button>
             </li>
           ))}

@@ -139,15 +139,37 @@ pub fn register_shortcuts_from_settings<R: Runtime>(
     }
 }
 
+const TRAY_ID: &str = "main-tray";
+
+fn tray_labels(lang: &str) -> (&'static str, &'static str, &'static str) {
+    match lang {
+        "en" => ("Open", "Settings", "Quit"),
+        "zh" => ("打开", "设置", "退出"),
+        _ => ("開く", "設定", "終了"),
+    }
+}
+
+fn build_tray_menu<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<Menu<R>> {
+    let (open_lbl, settings_lbl, quit_lbl) = tray_labels(lang);
+    let open_item = MenuItem::with_id(app, "open", open_lbl, true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", settings_lbl, true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", quit_lbl, true, None::<&str>)?;
+    Menu::with_items(app, &[&open_item, &settings_item, &quit_item])
+}
+
+pub fn update_tray_menu_locale<R: Runtime>(app: &AppHandle<R>, lang: &str) -> tauri::Result<()> {
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let menu = build_tray_menu(app, lang)?;
+        tray.set_menu(Some(menu))?;
+    }
+    Ok(())
+}
+
 pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, "open", "開く", true, None::<&str>)?;
-    let settings_item = MenuItem::with_id(app, "settings", "設定", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, "quit", "終了", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &settings_item, &quit_item])?;
-
     let saved = load_app_settings(app);
+    let menu = build_tray_menu(app, &saved.language)?;
 
-    let mut tray_builder = TrayIconBuilder::new()
+    let mut tray_builder = TrayIconBuilder::with_id(TRAY_ID)
         .menu(&menu)
         .tooltip("PromptMaker")
         .on_menu_event(|app, event| match event.id.as_ref() {
