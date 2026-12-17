@@ -24,6 +24,8 @@ import {
   MAX_ATTACHED_IMAGES,
 } from "@/features/image-attach/ImageStrip";
 import { ImageAnnotationModal } from "@/features/image-annotation/ImageAnnotationModal";
+import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
+import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
 import {
   HistoryPanel,
   PromptHistoryItem,
@@ -76,6 +78,18 @@ export interface PromptEditorProps {
   onSaveSettings?: (settings: AppSettings) => Promise<boolean> | boolean;
   onPasteImage?: () => Promise<ImageActionResult>;
   onCaptureScreenshot?: () => Promise<ImageActionResult>;
+  customUiItems?: UiGlossaryItem[];
+  uiGlossaryLoading?: boolean;
+  uiGlossaryError?: string | null;
+  onOpenUiGlossary?: () => Promise<void> | void;
+  onSaveCustomUi?: (
+    id: string | null,
+    category: string,
+    name: string,
+    description: string,
+    customImageUrl: string | null
+  ) => Promise<boolean> | boolean;
+  onDeleteCustomUi?: (id: string) => Promise<void> | void;
 }
 
 export function PromptEditor({
@@ -103,6 +117,12 @@ export function PromptEditor({
   onSaveSettings,
   onPasteImage,
   onCaptureScreenshot,
+  customUiItems = [],
+  uiGlossaryLoading = false,
+  uiGlossaryError = null,
+  onOpenUiGlossary,
+  onSaveCustomUi,
+  onDeleteCustomUi,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
@@ -115,6 +135,7 @@ export function PromptEditor({
   const [formatError, setFormatError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingImage, setEditingImage] = useState<AttachedImage | null>(null);
   const [cursorRange, setCursorRange] = useState<{ start: number; end: number }>({
@@ -138,10 +159,10 @@ export function PromptEditor({
   }, [focusTrigger]);
 
   useEffect(() => {
-    if (!historyOpen && !templatesOpen && !settingsOpen && !editingImage) {
+    if (!historyOpen && !templatesOpen && !glossaryOpen && !settingsOpen && !editingImage) {
       textareaRef.current?.focus();
     }
-  }, [focusTrigger, historyOpen, templatesOpen, settingsOpen, editingImage]);
+  }, [focusTrigger, historyOpen, templatesOpen, glossaryOpen, settingsOpen, editingImage]);
 
   useEffect(() => {
     let active = true;
@@ -384,6 +405,16 @@ export function PromptEditor({
     void onOpenTemplates?.();
   };
 
+  const handleOpenGlossary = () => {
+    const el = textareaRef.current;
+    setCursorRange({
+      start: el?.selectionStart ?? text.length,
+      end: el?.selectionEnd ?? text.length,
+    });
+    setGlossaryOpen(true);
+    void onOpenUiGlossary?.();
+  };
+
   const handleOpenSettings = () => {
     setSettingsOpen(true);
     void onOpenSettings?.();
@@ -463,6 +494,34 @@ export function PromptEditor({
         image={editingImage}
         onApply={handleApplyAnnotation}
         onCancel={() => setEditingImage(null)}
+        customUiItems={customUiItems}
+        uiGlossaryLoading={uiGlossaryLoading}
+        uiGlossaryError={uiGlossaryError}
+        onSaveCustomUi={onSaveCustomUi}
+        onDeleteCustomUi={onDeleteCustomUi}
+      />
+    );
+  }
+
+  if (glossaryOpen) {
+    return (
+      <UiGlossaryPicker
+        customItems={customUiItems}
+        loading={uiGlossaryLoading}
+        errorMessage={uiGlossaryError}
+        mode="insert"
+        onSelect={(item) => {
+          const formatted = item.description
+            ? `${item.name}（${item.description}）`
+            : item.name;
+          const err = handleInsertTemplate(formatted);
+          if (!err) {
+            setGlossaryOpen(false);
+          }
+        }}
+        onSaveCustom={onSaveCustomUi ?? (() => false)}
+        onDeleteCustom={onDeleteCustomUi ?? (() => {})}
+        onClose={() => setGlossaryOpen(false)}
       />
     );
   }
@@ -603,6 +662,15 @@ export function PromptEditor({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={isPasting}
+            onClick={handleOpenGlossary}
+          >
+            UI用語
+          </Button>
           <Button
             type="button"
             variant="secondary"

@@ -1,0 +1,57 @@
+openapi: "3.1.0"
+components:
+  schemas:
+    UiCategory:
+      type: string
+      enum:
+        - レイアウト
+        - ナビゲーション
+        - カード
+        - ボタン
+        - フォーム
+        - 状態表示
+        - マイクロインタラクション
+        - スペーシング
+    UiGlossaryItem:
+      type: object
+      required:
+        - id
+        - category
+        - name
+        - description
+        - visual_key
+        - is_custom
+      properties:
+        id:
+          type: string
+        category:
+          $ref: "#/components/schemas/UiCategory"
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        description:
+          type: string
+          maxLength: 200
+        visual_key:
+          type: string
+          maxLength: 60
+        custom_image_url:
+          type: string
+          nullable: true
+        is_custom:
+          type: boolean
+          default: false
+    UiGlossaryStore:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UiGlossaryItem"
+        error_message:
+          type: string
+          nullable: true
+          maxLength: 500

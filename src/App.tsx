@@ -9,6 +9,7 @@ import { ImageActionResult } from "@/features/image-attach/ImageStrip";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
+import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
 
 interface TrayAndHotkeyState {
   shortcut: string;
@@ -30,6 +31,11 @@ interface PromptTemplateStore {
   error_message: string | null;
 }
 
+interface CustomUiGlossaryStore {
+  items: UiGlossaryItem[];
+  error_message: string | null;
+}
+
 export function App() {
   const [hotkeyError, setHotkeyError] = useState<string | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
@@ -47,6 +53,10 @@ export function App() {
     useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  const [customUiItems, setCustomUiItems] = useState<UiGlossaryItem[]>([]);
+  const [uiGlossaryLoading, setUiGlossaryLoading] = useState(false);
+  const [uiGlossaryError, setUiGlossaryError] = useState<string | null>(null);
 
   const refreshHotkeyStatus = useCallback(async () => {
     try {
@@ -100,11 +110,27 @@ export function App() {
     }
   }, []);
 
+  const refreshUiGlossary = useCallback(async () => {
+    setUiGlossaryLoading(true);
+    try {
+      const store = await invoke<CustomUiGlossaryStore>(
+        "get_custom_ui_glossary"
+      );
+      setCustomUiItems(store.items);
+      setUiGlossaryError(store.error_message);
+    } catch {
+      // Ignore outside Tauri runtime
+    } finally {
+      setUiGlossaryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshHotkeyStatus();
     void refreshHistory();
     void refreshTemplates();
     void refreshSettings();
+    void refreshUiGlossary();
 
     const unlistenShown = listen("launcher-shown", () => {
       setFocusTrigger((prev) => prev + 1);
@@ -125,6 +151,7 @@ export function App() {
     refreshHistory,
     refreshTemplates,
     refreshSettings,
+    refreshUiGlossary,
   ]);
 
   const handlePaste = async (text: string, images?: string[]) => {
@@ -143,6 +170,52 @@ export function App() {
 
   const handleCaptureScreenshot = () =>
     invoke<ImageActionResult>("capture_screenshot_image");
+
+  const handleSaveCustomUi = async (
+    id: string | null,
+    category: string,
+    name: string,
+    description: string,
+    customImageUrl: string | null
+  ): Promise<boolean> => {
+    setUiGlossaryLoading(true);
+    try {
+      const store = await invoke<CustomUiGlossaryStore>(
+        "upsert_custom_ui_glossary",
+        {
+          id,
+          category,
+          name,
+          description,
+          customImageUrl,
+        }
+      );
+      setCustomUiItems(store.items);
+      setUiGlossaryError(store.error_message);
+      return !store.error_message;
+    } catch (err) {
+      setUiGlossaryError(
+        err instanceof Error ? err.message : "独自UIの保存に失敗しました。"
+      );
+      return false;
+    } finally {
+      setUiGlossaryLoading(false);
+    }
+  };
+
+  const handleDeleteCustomUi = async (id: string) => {
+    setUiGlossaryLoading(true);
+    try {
+      const store = await invoke<CustomUiGlossaryStore>(
+        "delete_custom_ui_glossary",
+        { id }
+      );
+      setCustomUiItems(store.items);
+      setUiGlossaryError(store.error_message);
+    } finally {
+      setUiGlossaryLoading(false);
+    }
+  };
 
   const handleHide = () => invoke<void>("hide_launcher");
 
@@ -262,6 +335,12 @@ export function App() {
       onSaveSettings={handleSaveSettings}
       onPasteImage={handlePasteImage}
       onCaptureScreenshot={handleCaptureScreenshot}
+      customUiItems={customUiItems}
+      uiGlossaryLoading={uiGlossaryLoading}
+      uiGlossaryError={uiGlossaryError}
+      onOpenUiGlossary={refreshUiGlossary}
+      onSaveCustomUi={handleSaveCustomUi}
+      onDeleteCustomUi={handleDeleteCustomUi}
     />
   );
 }

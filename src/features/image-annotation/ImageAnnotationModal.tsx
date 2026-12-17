@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
+  BookOpen,
   Grid2x2,
   Minus,
   MousePointer2,
@@ -25,6 +26,8 @@ import {
   snapPointTo45Degrees,
 } from "@/features/image-annotation/annotationRenderer";
 import { AttachedImage } from "@/features/image-attach/ImageStrip";
+import { UiGlossaryPicker } from "@/features/ui-glossary/UiGlossaryPicker";
+import { UiGlossaryItem } from "@/features/ui-glossary/uiPresets";
 import { cn } from "@/lib/utils";
 
 const PRESET_COLORS = [
@@ -63,12 +66,28 @@ export interface ImageAnnotationModalProps {
   image: AttachedImage;
   onApply: (updatedDataUrl: string) => void;
   onCancel: () => void;
+  customUiItems?: UiGlossaryItem[];
+  uiGlossaryLoading?: boolean;
+  uiGlossaryError?: string | null;
+  onSaveCustomUi?: (
+    id: string | null,
+    category: string,
+    name: string,
+    description: string,
+    customImageUrl: string | null
+  ) => Promise<boolean> | boolean;
+  onDeleteCustomUi?: (id: string) => Promise<void> | void;
 }
 
 export function ImageAnnotationModal({
   image,
   onApply,
   onCancel,
+  customUiItems = [],
+  uiGlossaryLoading = false,
+  uiGlossaryError = null,
+  onSaveCustomUi,
+  onDeleteCustomUi,
 }: ImageAnnotationModalProps) {
   const [activeTool, setActiveTool] = useState<AnnotationTool>("arrow");
   const [color, setColor] = useState("#ef4444");
@@ -87,6 +106,7 @@ export function ImageAnnotationModal({
     y: number;
   } | null>(null);
   const [pendingText, setPendingText] = useState("");
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -438,6 +458,27 @@ export function ImageAnnotationModal({
     setPendingText("");
   };
 
+  const handleSelectGlossaryItem = (item: UiGlossaryItem) => {
+    const newId = `shape-${Date.now()}`;
+    const posX = Math.round(image.width * 0.15);
+    const posY = Math.round(image.height * 0.15);
+    const created: AnnotationShape = {
+      id: newId,
+      tool: "text",
+      color,
+      strokeWidth,
+      x1: posX,
+      y1: posY,
+      x2: posX,
+      y2: posY,
+      text: item.name,
+    };
+    commitShapesWithHistory((prev) => [...prev, created]);
+    setSelectedId(newId);
+    setActiveTool("select");
+    setGlossaryOpen(false);
+  };
+
   const handleApply = () => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -463,6 +504,21 @@ export function ImageAnnotationModal({
       setErrorMessage("PNG 画像の書き出しに失敗しました。");
     }
   };
+
+  if (glossaryOpen) {
+    return (
+      <UiGlossaryPicker
+        customItems={customUiItems}
+        loading={uiGlossaryLoading}
+        errorMessage={uiGlossaryError}
+        mode="annotate"
+        onSelect={handleSelectGlossaryItem}
+        onSaveCustom={onSaveCustomUi ?? (() => false)}
+        onDeleteCustom={onDeleteCustomUi ?? (() => {})}
+        onClose={() => setGlossaryOpen(false)}
+      />
+    );
+  }
 
   return (
     <div
@@ -530,6 +586,17 @@ export function ImageAnnotationModal({
             onClick={() => handleSelectTool("mosaic")}
           >
             <Grid2x2 className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            aria-label="UI用語を配置"
+            title="UI設計160選から用語を選んで配置"
+            onClick={() => setGlossaryOpen(true)}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            UI用語
           </Button>
 
           <span className="mx-1.5 h-5 w-px bg-border" />

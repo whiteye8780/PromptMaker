@@ -4,6 +4,7 @@ mod paste_win32;
 mod settings;
 mod templates;
 mod tray_hotkey;
+mod ui_glossary;
 
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, State, WindowEvent};
@@ -18,6 +19,10 @@ use templates::{
 };
 use tray_hotkey::{
     hide_launcher_window, setup_tray_and_hotkey, SharedAppState, TrayAndHotkeyState,
+};
+use ui_glossary::{
+    delete_custom_glossary_cmd, get_custom_glossary_cmd, upsert_custom_glossary_cmd,
+    CustomUiGlossaryStore,
 };
 
 #[tauri::command]
@@ -52,6 +57,28 @@ async fn capture_screenshot_image<R: Runtime>(app: AppHandle<R>) -> ImageActionR
             image: None,
             error_message: Some(format!("キャプチャ処理が中断されました: {}", err)),
         })
+}
+
+#[tauri::command]
+fn get_custom_ui_glossary<R: Runtime>(app: AppHandle<R>) -> CustomUiGlossaryStore {
+    get_custom_glossary_cmd(&app)
+}
+
+#[tauri::command]
+fn upsert_custom_ui_glossary<R: Runtime>(
+    app: AppHandle<R>,
+    id: Option<String>,
+    category: String,
+    name: String,
+    description: String,
+    custom_image_url: Option<String>,
+) -> CustomUiGlossaryStore {
+    upsert_custom_glossary_cmd(&app, id, category, name, description, custom_image_url)
+}
+
+#[tauri::command]
+fn delete_custom_ui_glossary<R: Runtime>(app: AppHandle<R>, id: String) -> CustomUiGlossaryStore {
+    delete_custom_glossary_cmd(&app, &id)
 }
 
 #[tauri::command]
@@ -127,7 +154,10 @@ pub fn run() {
             get_app_settings,
             save_app_settings,
             paste_clipboard_image,
-            capture_screenshot_image
+            capture_screenshot_image,
+            get_custom_ui_glossary,
+            upsert_custom_ui_glossary,
+            delete_custom_ui_glossary
         ])
         .run(tauri::generate_context!())
         .expect("error while running PromptMaker");
