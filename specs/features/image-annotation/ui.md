@@ -10,7 +10,7 @@ profile: standard
 
 | Item | DataRef | Constraints | Action |
 | :--- | :--- | :--- | :--- |
-| Tool Selector Buttons | AnnotationEditorState.active_tool | Tools: `直線`, `矢印`, `枠線`, `テキスト`, `モザイク` | Switches active drawing tool |
+| Tool Selector Buttons | AnnotationEditorState.active_tool | Tools: `選択`, `直線`, `矢印`, `枠線`, `テキスト`, `モザイク` | Switches active tool |
 | Color Picker Swatches | AnnotationEditorState.color | Preset high-contrast colors (red, yellow, blue, green, black, white) | Sets stroke/text color |
 | Stroke Width Selector | AnnotationEditorState.stroke_width | `2px`, `4px`, `8px` | Sets stroke width / font size scale |
 | Undo Button | AnnotationEditorState.shapes | Disabled when `shapes.length == 0` | Removes last drawn shape |

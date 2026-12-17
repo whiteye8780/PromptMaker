@@ -4,6 +4,7 @@ components:
     AnnotationTool:
       type: string
       enum:
+        - select
         - line
         - arrow
         - rect

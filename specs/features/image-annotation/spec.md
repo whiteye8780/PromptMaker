@@ -33,6 +33,15 @@ Feature: image-annotation
     And updates the attached image thumbnail
     And restores the launcher window to 680x360
 
+  Scenario: Select, move, resize, edit color/stroke/text, and delete any annotation with full Undo
+    Given the annotation editor contains drawn annotations
+    When the user switches to the "select" tool and clicks an annotation
+    Then selection handles appear around that annotation
+    When the user drags the annotation or its resize handles, edits text via double-click, changes color/stroke, or presses Delete
+    Then the annotation updates or is removed accordingly
+    When the user clicks "戻る" or presses "Ctrl+Z"
+    Then every move, resize, edit, or delete step can be undone cleanly
+
   Scenario: Cancel annotation without altering the original image
     Given the annotation editor is open
     When the user clicks "キャンセル (Esc)" or presses "Esc"

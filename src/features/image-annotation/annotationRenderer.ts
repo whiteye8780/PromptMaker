@@ -1,8 +1,14 @@
-export type AnnotationTool = "line" | "arrow" | "rect" | "text" | "mosaic";
+export type AnnotationTool =
+  | "select"
+  | "line"
+  | "arrow"
+  | "rect"
+  | "text"
+  | "mosaic";
 
 export interface AnnotationShape {
   id: string;
-  tool: AnnotationTool;
+  tool: Exclude<AnnotationTool, "select">;
   color: string;
   strokeWidth: number;
   x1: number;
@@ -10,6 +16,14 @@ export interface AnnotationShape {
   x2: number;
   y2: number;
   text?: string;
+}
+
+export type HandleId = "p1" | "p2" | "nw" | "ne" | "sw" | "se";
+
+export interface HandlePoint {
+  id: HandleId;
+  x: number;
+  y: number;
 }
 
 export function clampCoordinate(value: number, max: number): number {
@@ -46,6 +60,190 @@ export function snapPointTo45Degrees(
   return {
     x: clampCoordinate(x1 + Math.cos(snapped) * len, maxWidth),
     y: clampCoordinate(y1 + Math.sin(snapped) * len, maxHeight),
+  };
+}
+
+function getTextBoundingBox(shape: AnnotationShape): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
+  const fontSize = Math.max(16, shape.strokeWidth * 6);
+  const lineHeight = Math.round(fontSize * 1.25);
+  const lines = (shape.text ?? "").split("\n");
+  const maxChars = Math.max(1, ...lines.map((l) => l.length));
+  const width = Math.max(fontSize, maxChars * fontSize * 0.85);
+  const height = Math.max(lineHeight, lines.length * lineHeight);
+  return {
+    minX: shape.x1,
+    minY: shape.y1,
+    maxX: shape.x1 + width,
+    maxY: shape.y1 + height,
+  };
+}
+
+export function getShapeHandles(shape: AnnotationShape): HandlePoint[] {
+  if (shape.tool === "line" || shape.tool === "arrow") {
+    return [
+      { id: "p1", x: shape.x1, y: shape.y1 },
+      { id: "p2", x: shape.x2, y: shape.y2 },
+    ];
+  }
+  if (shape.tool === "rect" || shape.tool === "mosaic") {
+    const minX = Math.min(shape.x1, shape.x2);
+    const maxX = Math.max(shape.x1, shape.x2);
+    const minY = Math.min(shape.y1, shape.y2);
+    const maxY = Math.max(shape.y1, shape.y2);
+    return [
+      { id: "nw", x: minX, y: minY },
+      { id: "ne", x: maxX, y: minY },
+      { id: "sw", x: minX, y: maxY },
+      { id: "se", x: maxX, y: maxY },
+    ];
+  }
+  return [];
+}
+
+export function hitTestHandle(
+  shape: AnnotationShape,
+  px: number,
+  py: number,
+  tolerance = 12
+): HandleId | null {
+  for (const h of getShapeHandles(shape)) {
+    if (Math.hypot(px - h.x, py - h.y) <= tolerance) {
+      return h.id;
+    }
+  }
+  return null;
+}
+
+function distToSegment(
+  px: number,
+  py: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number
+): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+export function hitTestShape(
+  shape: AnnotationShape,
+  px: number,
+  py: number
+): boolean {
+  const pad = Math.max(10, shape.strokeWidth + 6);
+  switch (shape.tool) {
+    case "line":
+    case "arrow":
+      return distToSegment(px, py, shape.x1, shape.y1, shape.x2, shape.y2) <= pad;
+    case "rect":
+    case "mosaic": {
+      const minX = Math.min(shape.x1, shape.x2) - 6;
+      const maxX = Math.max(shape.x1, shape.x2) + 6;
+      const minY = Math.min(shape.y1, shape.y2) - 6;
+      const maxY = Math.max(shape.y1, shape.y2) + 6;
+      return px >= minX && px <= maxX && py >= minY && py <= maxY;
+    }
+    case "text": {
+      const box = getTextBoundingBox(shape);
+      return (
+        px >= box.minX - 6 &&
+        px <= box.maxX + 6 &&
+        py >= box.minY - 6 &&
+        py <= box.maxY + 6
+      );
+    }
+  }
+}
+
+export function findTopmostShapeAt(
+  shapes: AnnotationShape[],
+  px: number,
+  py: number
+): AnnotationShape | null {
+  for (let i = shapes.length - 1; i >= 0; i--) {
+    if (hitTestShape(shapes[i], px, py)) {
+      return shapes[i];
+    }
+  }
+  return null;
+}
+
+export function moveShape(
+  shape: AnnotationShape,
+  dx: number,
+  dy: number,
+  maxWidth: number,
+  maxHeight: number
+): AnnotationShape {
+  return {
+    ...shape,
+    x1: clampCoordinate(shape.x1 + dx, maxWidth),
+    y1: clampCoordinate(shape.y1 + dy, maxHeight),
+    x2: clampCoordinate(shape.x2 + dx, maxWidth),
+    y2: clampCoordinate(shape.y2 + dy, maxHeight),
+  };
+}
+
+export function resizeShape(
+  shape: AnnotationShape,
+  handleId: HandleId,
+  px: number,
+  py: number,
+  maxWidth: number,
+  maxHeight: number,
+  snapCtrl: boolean
+): AnnotationShape {
+  const cx = clampCoordinate(px, maxWidth);
+  const cy = clampCoordinate(py, maxHeight);
+
+  if (shape.tool === "line" || shape.tool === "arrow") {
+    if (handleId === "p1") {
+      const snapped = snapCtrl
+        ? snapPointTo45Degrees(shape.x2, shape.y2, cx, cy, maxWidth, maxHeight)
+        : { x: cx, y: cy };
+      return { ...shape, x1: snapped.x, y1: snapped.y };
+    }
+    const snapped = snapCtrl
+      ? snapPointTo45Degrees(shape.x1, shape.y1, cx, cy, maxWidth, maxHeight)
+      : { x: cx, y: cy };
+    return { ...shape, x2: snapped.x, y2: snapped.y };
+  }
+
+  let minX = Math.min(shape.x1, shape.x2);
+  let maxX = Math.max(shape.x1, shape.x2);
+  let minY = Math.min(shape.y1, shape.y2);
+  let maxY = Math.max(shape.y1, shape.y2);
+
+  if (handleId === "nw") {
+    minX = cx;
+    minY = cy;
+  } else if (handleId === "ne") {
+    maxX = cx;
+    minY = cy;
+  } else if (handleId === "sw") {
+    minX = cx;
+    maxY = cy;
+  } else if (handleId === "se") {
+    maxX = cx;
+    maxY = cy;
+  }
+
+  return {
+    ...shape,
+    x1: Math.min(minX, maxX),
+    y1: Math.min(minY, maxY),
+    x2: Math.max(minX, maxX),
+    y2: Math.max(minY, maxY),
   };
 }
 
@@ -127,12 +325,52 @@ function drawArrow(
   ctx.stroke();
 }
 
+function drawSelectionOverlay(
+  ctx: CanvasRenderingContext2D,
+  shape: AnnotationShape
+) {
+  ctx.save();
+  ctx.strokeStyle = "#3b82f6";
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 4]);
+
+  if (shape.tool === "text") {
+    const box = getTextBoundingBox(shape);
+    ctx.strokeRect(
+      box.minX - 4,
+      box.minY - 4,
+      box.maxX - box.minX + 8,
+      box.maxY - box.minY + 8
+    );
+  } else if (shape.tool === "rect" || shape.tool === "mosaic") {
+    const minX = Math.min(shape.x1, shape.x2);
+    const minY = Math.min(shape.y1, shape.y2);
+    ctx.strokeRect(
+      minX - 4,
+      minY - 4,
+      Math.abs(shape.x2 - shape.x1) + 8,
+      Math.abs(shape.y2 - shape.y1) + 8
+    );
+  }
+
+  ctx.setLineDash([]);
+  for (const h of getShapeHandles(shape)) {
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#2563eb";
+    ctx.lineWidth = 2;
+    ctx.fillRect(h.x - 5, h.y - 5, 10, 10);
+    ctx.strokeRect(h.x - 5, h.y - 5, 10, 10);
+  }
+  ctx.restore();
+}
+
 export function renderAnnotationsOnCanvas(
   ctx: CanvasRenderingContext2D,
   baseImage: CanvasImageSource | null,
   width: number,
   height: number,
-  shapes: AnnotationShape[]
+  shapes: AnnotationShape[],
+  selectedShapeId: string | null = null
 ) {
   ctx.clearRect(0, 0, width, height);
   if (baseImage) {
@@ -199,5 +437,12 @@ export function renderAnnotationsOnCanvas(
     }
 
     ctx.restore();
+  }
+
+  if (selectedShapeId) {
+    const selected = shapes.find((s) => s.id === selectedShapeId);
+    if (selected) {
+      drawSelectionOverlay(ctx, selected);
+    }
   }
 }

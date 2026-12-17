@@ -8,3 +8,4 @@
 - [x] **5. Image Attach & Screenshot (`image-attach`)**: クリップボード画像の貼付・簡易スクリーンショット取り込みと AI 入力欄への受け渡し機能
 - [x] **6. Image Annotation Editor (`image-annotation`)**: 添付・キャプチャした画像に線・矢印・枠線・テキスト等を挿入できる ShareX 風の画像編集機能
 - [x] **7. Image Annotation Enhancements (`image-annotation-v2`)**: 直線/矢印の Ctrl 45°スナップ、テキスト白袋文字化、クリック位置への複数行テキストボックス直接入力（改行対応）
+- [x] **8. Annotation Object Editing (`image-annotation-select`)**: 挿入済みオブジェクトの選択・移動・端点/サイズ変更・テキスト再編集・色/太さ変更・削除および全操作 Undo 対応

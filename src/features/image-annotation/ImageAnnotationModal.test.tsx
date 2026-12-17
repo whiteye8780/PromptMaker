@@ -23,6 +23,7 @@ describe("ImageAnnotationModal & PromptEditor integration", () => {
       />
     );
 
+    expect(screen.getByRole("button", { name: "選択・移動ツール" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "直線ツール" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "矢印ツール" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "枠線ツール" })).toBeInTheDocument();

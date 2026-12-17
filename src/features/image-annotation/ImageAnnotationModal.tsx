@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Grid2x2,
   Minus,
+  MousePointer2,
   Square,
+  Trash2,
   Type,
   Undo2,
 } from "lucide-react";
@@ -13,8 +15,13 @@ import {
   AnnotationShape,
   AnnotationTool,
   clampCoordinate,
+  findTopmostShapeAt,
+  HandleId,
+  hitTestHandle,
   isZeroSizeDrag,
+  moveShape,
   renderAnnotationsOnCanvas,
+  resizeShape,
   snapPointTo45Degrees,
 } from "@/features/image-annotation/annotationRenderer";
 import { AttachedImage } from "@/features/image-attach/ImageStrip";
@@ -35,6 +42,23 @@ const STROKE_WIDTHS = [
   { label: "太", value: 8 },
 ];
 
+type DragInteraction =
+  | {
+      mode: "move";
+      targetId: string;
+      lastX: number;
+      lastY: number;
+      beforeSnapshot: AnnotationShape[];
+      changed: boolean;
+    }
+  | {
+      mode: "resize";
+      targetId: string;
+      handleId: HandleId;
+      beforeSnapshot: AnnotationShape[];
+      changed: boolean;
+    };
+
 export interface ImageAnnotationModalProps {
   image: AttachedImage;
   onApply: (updatedDataUrl: string) => void;
@@ -50,7 +74,14 @@ export function ImageAnnotationModal({
   const [color, setColor] = useState("#ef4444");
   const [strokeWidth, setStrokeWidth] = useState(4);
   const [shapes, setShapes] = useState<AnnotationShape[]>([]);
+  const [historyStack, setHistoryStack] = useState<AnnotationShape[][]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftShape, setDraftShape] = useState<AnnotationShape | null>(null);
+  const [dragInteraction, setDragInteraction] = useState<DragInteraction | null>(
+    null
+  );
+
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [pendingTextPos, setPendingTextPos] = useState<{
     x: number;
     y: number;
@@ -61,6 +92,36 @@ export function ImageAnnotationModal({
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const baseImageRef = useRef<HTMLImageElement | null>(null);
+
+  const commitShapesWithHistory = useCallback(
+    (updater: (prev: AnnotationShape[]) => AnnotationShape[]) => {
+      setShapes((prev) => {
+        const next = updater(prev);
+        setHistoryStack((h) => [...h, prev]);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    setHistoryStack((h) => {
+      if (h.length === 0) return h;
+      const previous = h[h.length - 1];
+      setShapes(previous);
+      setSelectedId((sel) =>
+        sel && previous.some((s) => s.id === sel) ? sel : null
+      );
+      return h.slice(0, -1);
+    });
+  }, []);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedId) return;
+    const targetId = selectedId;
+    commitShapesWithHistory((prev) => prev.filter((s) => s.id !== targetId));
+    setSelectedId(null);
+  }, [selectedId, commitShapesWithHistory]);
 
   useEffect(() => {
     setLoading(true);
@@ -90,9 +151,10 @@ export function ImageAnnotationModal({
       baseImageRef.current,
       image.width,
       image.height,
-      allShapes
+      allShapes,
+      selectedId
     );
-  }, [shapes, draftShape, loading, image.width, image.height]);
+  }, [shapes, draftShape, selectedId, loading, image.width, image.height]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -100,20 +162,30 @@ export function ImageAnnotationModal({
         e.preventDefault();
         if (pendingTextPos) {
           setPendingTextPos(null);
+          setEditingTextId(null);
           setPendingText("");
+        } else if (selectedId) {
+          setSelectedId(null);
         } else {
           onCancel();
         }
         return;
       }
-      if (e.ctrlKey && e.key.toLowerCase() === "z" && !pendingTextPos) {
+      if (pendingTextPos) return;
+
+      if (e.ctrlKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
-        setShapes((prev) => prev.slice(0, -1));
+        handleUndo();
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+        e.preventDefault();
+        handleDeleteSelected();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onCancel, pendingTextPos]);
+  }, [onCancel, pendingTextPos, selectedId, handleUndo, handleDeleteSelected]);
 
   const toCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -127,11 +199,80 @@ export function ImageAnnotationModal({
     };
   };
 
+  const handleSelectTool = (tool: AnnotationTool) => {
+    setActiveTool(tool);
+    if (tool !== "select") {
+      setSelectedId(null);
+    }
+  };
+
+  const handleColorChange = (nextColor: string) => {
+    setColor(nextColor);
+    if (selectedId) {
+      const targetId = selectedId;
+      commitShapesWithHistory((prev) =>
+        prev.map((s) => (s.id === targetId ? { ...s, color: nextColor } : s))
+      );
+    }
+  };
+
+  const handleStrokeWidthChange = (nextWidth: number) => {
+    setStrokeWidth(nextWidth);
+    if (selectedId) {
+      const targetId = selectedId;
+      commitShapesWithHistory((prev) =>
+        prev.map((s) =>
+          s.id === targetId ? { ...s, strokeWidth: nextWidth } : s
+        )
+      );
+    }
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (loading || errorMessage) return;
     const pt = toCanvasPoint(e);
 
+    if (activeTool === "select") {
+      const currentSelected = selectedId
+        ? shapes.find((s) => s.id === selectedId) ?? null
+        : null;
+      if (currentSelected) {
+        const handle = hitTestHandle(currentSelected, pt.x, pt.y);
+        if (handle) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setDragInteraction({
+            mode: "resize",
+            targetId: currentSelected.id,
+            handleId: handle,
+            beforeSnapshot: shapes,
+            changed: false,
+          });
+          return;
+        }
+      }
+
+      const hit = findTopmostShapeAt(shapes, pt.x, pt.y);
+      if (hit) {
+        setSelectedId(hit.id);
+        setColor(hit.color);
+        setStrokeWidth(hit.strokeWidth);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragInteraction({
+          mode: "move",
+          targetId: hit.id,
+          lastX: pt.x,
+          lastY: pt.y,
+          beforeSnapshot: shapes,
+          changed: false,
+        });
+      } else {
+        setSelectedId(null);
+      }
+      return;
+    }
+
     if (activeTool === "text") {
+      setEditingTextId(null);
       setPendingTextPos(pt);
       setPendingText("");
       return;
@@ -151,6 +292,48 @@ export function ImageAnnotationModal({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragInteraction) {
+      const pt = toCanvasPoint(e);
+      if (dragInteraction.mode === "move") {
+        const dx = pt.x - dragInteraction.lastX;
+        const dy = pt.y - dragInteraction.lastY;
+        if (dx === 0 && dy === 0) return;
+
+        setShapes((prev) =>
+          prev.map((s) =>
+            s.id === dragInteraction.targetId
+              ? moveShape(s, dx, dy, image.width, image.height)
+              : s
+          )
+        );
+        setDragInteraction({
+          ...dragInteraction,
+          lastX: pt.x,
+          lastY: pt.y,
+          changed: true,
+        });
+        return;
+      }
+
+      setShapes((prev) =>
+        prev.map((s) =>
+          s.id === dragInteraction.targetId
+            ? resizeShape(
+                s,
+                dragInteraction.handleId,
+                pt.x,
+                pt.y,
+                image.width,
+                image.height,
+                e.ctrlKey
+              )
+            : s
+        )
+      );
+      setDragInteraction({ ...dragInteraction, changed: true });
+      return;
+    }
+
     if (!draftShape) return;
     const rawPt = toCanvasPoint(e);
     const shouldSnap =
@@ -169,11 +352,54 @@ export function ImageAnnotationModal({
   };
 
   const handlePointerUp = () => {
+    if (dragInteraction) {
+      if (dragInteraction.changed) {
+        const snapshot = dragInteraction.beforeSnapshot;
+        setHistoryStack((h) => [...h, snapshot]);
+      }
+      setDragInteraction(null);
+      return;
+    }
+
     if (!draftShape) return;
-    if (!isZeroSizeDrag(draftShape.x1, draftShape.y1, draftShape.x2, draftShape.y2)) {
-      setShapes((prev) => [...prev, draftShape]);
+    if (
+      !isZeroSizeDrag(
+        draftShape.x1,
+        draftShape.y1,
+        draftShape.x2,
+        draftShape.y2
+      )
+    ) {
+      const finalized = draftShape;
+      commitShapesWithHistory((prev) => [...prev, finalized]);
     }
     setDraftShape(null);
+  };
+
+  const handleCanvasDoubleClick = (
+    e: React.MouseEvent<HTMLCanvasElement>
+  ) => {
+    if (loading || errorMessage || activeTool !== "select") return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const pt = {
+      x: clampCoordinate(
+        ((e.clientX - rect.left) * image.width) / (rect.width || 1),
+        image.width
+      ),
+      y: clampCoordinate(
+        ((e.clientY - rect.top) * image.height) / (rect.height || 1),
+        image.height
+      ),
+    };
+    const hit = findTopmostShapeAt(shapes, pt.x, pt.y);
+    if (hit && hit.tool === "text") {
+      setSelectedId(hit.id);
+      setEditingTextId(hit.id);
+      setPendingTextPos({ x: hit.x1, y: hit.y1 });
+      setPendingText(hit.text ?? "");
+    }
   };
 
   const handleConfirmText = () => {
@@ -184,9 +410,16 @@ export function ImageAnnotationModal({
       return;
     }
     setErrorMessage(null);
-    setShapes((prev) => [
-      ...prev,
-      {
+
+    if (editingTextId) {
+      const targetId = editingTextId;
+      commitShapesWithHistory((prev) =>
+        prev.map((s) =>
+          s.id === targetId ? { ...s, text: trimmed, color, strokeWidth } : s
+        )
+      );
+    } else {
+      const created: AnnotationShape = {
         id: `shape-${Date.now()}`,
         tool: "text",
         color,
@@ -196,8 +429,11 @@ export function ImageAnnotationModal({
         x2: pendingTextPos.x,
         y2: pendingTextPos.y,
         text: trimmed,
-      },
-    ]);
+      };
+      commitShapesWithHistory((prev) => [...prev, created]);
+    }
+
+    setEditingTextId(null);
     setPendingTextPos(null);
     setPendingText("");
   };
@@ -207,6 +443,18 @@ export function ImageAnnotationModal({
     if (!canvas) {
       setErrorMessage("キャンバスの書き出しに失敗しました。");
       return;
+    }
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      // Re-render without selection handles before exporting PNG
+      renderAnnotationsOnCanvas(
+        ctx,
+        baseImageRef.current,
+        image.width,
+        image.height,
+        shapes,
+        null
+      );
     }
     try {
       const dataUrl = canvas.toDataURL("image/png");
@@ -225,11 +473,21 @@ export function ImageAnnotationModal({
         <div className="flex items-center gap-1">
           <Button
             type="button"
+            variant={activeTool === "select" ? "default" : "ghost"}
+            size="sm"
+            aria-label="選択・移動ツール"
+            title="選択・移動・サイズ変更 (テキストはダブルクリックで再編集)"
+            onClick={() => handleSelectTool("select")}
+          >
+            <MousePointer2 className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
             variant={activeTool === "line" ? "default" : "ghost"}
             size="sm"
             aria-label="直線ツール"
-            title="直線"
-            onClick={() => setActiveTool("line")}
+            title="直線 (Ctrlで45°固定)"
+            onClick={() => handleSelectTool("line")}
           >
             <Minus className="h-3.5 w-3.5" />
           </Button>
@@ -238,8 +496,8 @@ export function ImageAnnotationModal({
             variant={activeTool === "arrow" ? "default" : "ghost"}
             size="sm"
             aria-label="矢印ツール"
-            title="矢印"
-            onClick={() => setActiveTool("arrow")}
+            title="矢印 (Ctrlで45°固定)"
+            onClick={() => handleSelectTool("arrow")}
           >
             <ArrowUpRight className="h-3.5 w-3.5" />
           </Button>
@@ -249,7 +507,7 @@ export function ImageAnnotationModal({
             size="sm"
             aria-label="枠線ツール"
             title="枠線 (矩形)"
-            onClick={() => setActiveTool("rect")}
+            onClick={() => handleSelectTool("rect")}
           >
             <Square className="h-3.5 w-3.5" />
           </Button>
@@ -259,7 +517,7 @@ export function ImageAnnotationModal({
             size="sm"
             aria-label="テキストツール"
             title="テキスト"
-            onClick={() => setActiveTool("text")}
+            onClick={() => handleSelectTool("text")}
           >
             <Type className="h-3.5 w-3.5" />
           </Button>
@@ -269,7 +527,7 @@ export function ImageAnnotationModal({
             size="sm"
             aria-label="モザイクツール"
             title="モザイク"
-            onClick={() => setActiveTool("mosaic")}
+            onClick={() => handleSelectTool("mosaic")}
           >
             <Grid2x2 className="h-3.5 w-3.5" />
           </Button>
@@ -283,7 +541,7 @@ export function ImageAnnotationModal({
                 type="button"
                 aria-label={`色 ${c.label}`}
                 title={c.label}
-                onClick={() => setColor(c.value)}
+                onClick={() => handleColorChange(c.value)}
                 className={cn(
                   "h-5 w-5 rounded-full border",
                   color === c.value && "ring-2 ring-ring ring-offset-1"
@@ -303,7 +561,7 @@ export function ImageAnnotationModal({
                 variant={strokeWidth === w.value ? "secondary" : "ghost"}
                 size="sm"
                 className="h-7 px-2 text-xs"
-                onClick={() => setStrokeWidth(w.value)}
+                onClick={() => handleStrokeWidthChange(w.value)}
               >
                 {w.label}
               </Button>
@@ -311,17 +569,31 @@ export function ImageAnnotationModal({
           </div>
         </div>
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          disabled={shapes.length === 0}
-          aria-label="描画を戻す"
-          onClick={() => setShapes((prev) => prev.slice(0, -1))}
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-          戻る
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {selectedId && (
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              aria-label="選択オブジェクトを削除"
+              onClick={handleDeleteSelected}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              削除
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={historyStack.length === 0}
+            aria-label="描画を戻す"
+            onClick={handleUndo}
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+            戻る
+          </Button>
+        </div>
       </header>
 
       {errorMessage && (
@@ -340,7 +612,11 @@ export function ImageAnnotationModal({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className="max-h-full max-w-full cursor-crosshair object-contain shadow-sm"
+            onDoubleClick={handleCanvasDoubleClick}
+            className={cn(
+              "max-h-full max-w-full object-contain shadow-sm",
+              activeTool === "select" ? "cursor-move" : "cursor-crosshair"
+            )}
           />
 
           {pendingTextPos && (
@@ -366,6 +642,7 @@ export function ImageAnnotationModal({
                   } else if (e.key === "Escape") {
                     e.preventDefault();
                     setPendingTextPos(null);
+                    setEditingTextId(null);
                     setPendingText("");
                   }
                 }}
@@ -379,6 +656,7 @@ export function ImageAnnotationModal({
                   className="h-6 px-2 text-[11px]"
                   onClick={() => {
                     setPendingTextPos(null);
+                    setEditingTextId(null);
                     setPendingText("");
                   }}
                 >
@@ -400,7 +678,7 @@ export function ImageAnnotationModal({
 
       <footer className="flex items-center justify-between">
         <span className="text-xs text-muted-foreground">
-          {image.width} × {image.height} px / 描画数: {shapes.length}（直線/矢印は Ctrl で45°固定）
+          {image.width} × {image.height} px / 描画数: {shapes.length}（選択ツールで移動・サイズ変更・Delete削除）
         </span>
         <div className="flex items-center gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
