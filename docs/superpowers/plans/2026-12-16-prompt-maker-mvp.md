@@ -4,12 +4,12 @@
 AI 問い合わせ時の誤 `Enter` 送信を防ぐ Windows 常駐ランチャーアプリ（Tauri v2 + React / TypeScript / Tailwind CSS / shadcn/ui）の MVP 実装計画。
 
 - アーキテクチャ仕様:
-  - [overview.md](file:///home/user/stacks/PromptMaker/specs/00_architecture/overview.md)
-  - [0001-tech-stack.md](file:///home/user/stacks/PromptMaker/specs/00_architecture/adr/0001-tech-stack.md)
-  - [ui-conventions.md](file:///home/user/stacks/PromptMaker/specs/00_architecture/ui-conventions.md)
+  - [overview.md](../../../specs/00_architecture/overview.md)
+  - [0001-tech-stack.md](../../../specs/00_architecture/adr/0001-tech-stack.md)
+  - [ui-conventions.md](../../../specs/00_architecture/ui-conventions.md)
 - 機能仕様:
-  - `tray-and-hotkey`: [spec.md](file:///home/user/stacks/PromptMaker/specs/features/tray-and-hotkey/spec.md) / [ui.md](file:///home/user/stacks/PromptMaker/specs/features/tray-and-hotkey/ui.md) / [schema.yaml](file:///home/user/stacks/PromptMaker/specs/features/tray-and-hotkey/schema.yaml)
-  - `prompt-editor-paste`: [spec.md](file:///home/user/stacks/PromptMaker/specs/features/prompt-editor-paste/spec.md) / [ui.md](file:///home/user/stacks/PromptMaker/specs/features/prompt-editor-paste/ui.md) / [schema.yaml](file:///home/user/stacks/PromptMaker/specs/features/prompt-editor-paste/schema.yaml)
+  - `tray-and-hotkey`: [spec.md](../../../specs/features/tray-and-hotkey/spec.md) / [ui.md](../../../specs/features/tray-and-hotkey/ui.md) / [schema.yaml](../../../specs/features/tray-and-hotkey/schema.yaml)
+  - `prompt-editor-paste`: [spec.md](../../../specs/features/prompt-editor-paste/spec.md) / [ui.md](../../../specs/features/prompt-editor-paste/ui.md) / [schema.yaml](../../../specs/features/prompt-editor-paste/schema.yaml)
 
 ---
 

@@ -24,15 +24,24 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi"],
     "icon": [
       "icons/icon.png",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJEOEJFMkY4NjdERkJGMjIKUldRaXY5OW4rT0tMTFh3bUlCWEdvK2Y5U1NyYXpXemcyL3U3Wm42blhlOE96SDNtTnAvaDlyUE0K",
+      "endpoints": [
+        "https://github.com/whiteye8780/PromptMaker/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

@@ -7,19 +7,23 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::image_attach::capture_screenshot_via_hotkey;
 use crate::paste_win32::paste_staged_prompt;
 use crate::settings::{load_app_settings, parse_shortcut_str};
 
 pub const DEFAULT_SHORTCUT_LABEL: &str = "Ctrl+Shift+Space";
 pub const PASTE_SHORTCUT_LABEL: &str = "Ctrl+Alt+V";
+pub const DEFAULT_CAPTURE_SHORTCUT_LABEL: &str = "Ctrl+Shift+S";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct TrayAndHotkeyState {
     pub shortcut: String,
     pub paste_shortcut: String,
+    pub capture_shortcut: String,
     pub is_window_visible: bool,
     pub hotkey_registered: bool,
     pub paste_hotkey_registered: bool,
+    pub capture_hotkey_registered: bool,
     pub error_message: Option<String>,
     #[serde(skip)]
     pub staged_prompt: Option<String>,
@@ -32,9 +36,11 @@ impl Default for TrayAndHotkeyState {
         Self {
             shortcut: DEFAULT_SHORTCUT_LABEL.to_string(),
             paste_shortcut: PASTE_SHORTCUT_LABEL.to_string(),
+            capture_shortcut: DEFAULT_CAPTURE_SHORTCUT_LABEL.to_string(),
             is_window_visible: false,
             hotkey_registered: false,
             paste_hotkey_registered: false,
+            capture_hotkey_registered: false,
             error_message: None,
             staged_prompt: None,
             staged_images: Vec::new(),
@@ -74,9 +80,11 @@ pub fn register_shortcuts_from_settings<R: Runtime>(
     app: &AppHandle<R>,
     summon_label: &str,
     paste_label: &str,
+    capture_label: &str,
 ) -> Result<(), String> {
     let summon_shortcut = parse_shortcut_str(summon_label)?;
     let paste_shortcut = parse_shortcut_str(paste_label)?;
+    let capture_shortcut = parse_shortcut_str(capture_label)?;
 
     let _ = app.global_shortcut().unregister_all();
 
@@ -96,6 +104,17 @@ pub fn register_shortcuts_from_settings<R: Runtime>(
                 }
             });
 
+    let capture_result =
+        app.global_shortcut()
+            .on_shortcut(capture_shortcut, |app, _shortcut, event| {
+                if event.state() == ShortcutState::Pressed {
+                    let app_handle = app.clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        capture_screenshot_via_hotkey(&app_handle);
+                    });
+                }
+            });
+
     let mut errors = Vec::new();
     let summon_ok = match summon_result {
         Ok(()) => true,
@@ -111,13 +130,22 @@ pub fn register_shortcuts_from_settings<R: Runtime>(
             false
         }
     };
+    let capture_ok = match capture_result {
+        Ok(()) => true,
+        Err(err) => {
+            errors.push(format!("{} ({})", capture_label, err));
+            false
+        }
+    };
 
     if let Some(shared) = app.try_state::<SharedAppState>() {
         if let Ok(mut guard) = shared.0.lock() {
             guard.shortcut = summon_label.to_string();
             guard.paste_shortcut = paste_label.to_string();
+            guard.capture_shortcut = capture_label.to_string();
             guard.hotkey_registered = summon_ok;
             guard.paste_hotkey_registered = paste_ok;
+            guard.capture_hotkey_registered = capture_ok;
             guard.error_message = if errors.is_empty() {
                 None
             } else {
@@ -190,7 +218,12 @@ pub fn setup_tray_and_hotkey<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()
     }
     tray_builder.build(app)?;
 
-    let _ = register_shortcuts_from_settings(app, &saved.summon_shortcut, &saved.paste_shortcut);
+    let _ = register_shortcuts_from_settings(
+        app,
+        &saved.summon_shortcut,
+        &saved.paste_shortcut,
+        &saved.capture_shortcut,
+    );
 
     Ok(())
 }

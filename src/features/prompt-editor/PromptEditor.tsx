@@ -16,6 +16,7 @@ import {
   AppSettings,
   DEFAULT_APP_SETTINGS,
   SettingsPanel,
+  UpdateStatus,
 } from "@/features/app-settings/SettingsPanel";
 import {
   AttachedImage,
@@ -80,6 +81,8 @@ export interface PromptEditorProps {
   onSaveSettings?: (settings: AppSettings) => Promise<boolean> | boolean;
   onPasteImage?: () => Promise<ImageActionResult>;
   onCaptureScreenshot?: () => Promise<ImageActionResult>;
+  capturedImageEvent?: { image: AttachedImage; seq: number } | null;
+  capturedErrorEvent?: { message: string; seq: number } | null;
   customUiItems?: UiGlossaryItem[];
   uiGlossaryLoading?: boolean;
   uiGlossaryError?: string | null;
@@ -92,6 +95,12 @@ export interface PromptEditorProps {
     customImageUrl: string | null
   ) => Promise<boolean> | boolean;
   onDeleteCustomUi?: (id: string) => Promise<void> | void;
+  updateStatus?: UpdateStatus;
+  availableUpdateVersion?: string | null;
+  updateError?: string | null;
+  onCheckForUpdate?: () => Promise<void> | void;
+  onInstallUpdate?: () => Promise<void> | void;
+  onDismissUpdate?: () => void;
 }
 
 export function PromptEditor({
@@ -119,12 +128,20 @@ export function PromptEditor({
   onSaveSettings,
   onPasteImage,
   onCaptureScreenshot,
+  capturedImageEvent = null,
+  capturedErrorEvent = null,
   customUiItems = [],
   uiGlossaryLoading = false,
   uiGlossaryError = null,
   onOpenUiGlossary,
   onSaveCustomUi,
   onDeleteCustomUi,
+  updateStatus = "idle",
+  availableUpdateVersion = null,
+  updateError = null,
+  onCheckForUpdate,
+  onInstallUpdate,
+  onDismissUpdate,
 }: PromptEditorProps) {
   const [text, setText] = useState("");
   const [undoStack, setUndoStack] = useState<string[]>([]);
@@ -146,6 +163,60 @@ export function PromptEditor({
     end: 0,
   });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const attachedImagesRef = useRef<AttachedImage[]>([]);
+  const lastCapturedSeqRef = useRef<number>(0);
+  const lastCaptureErrorSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    attachedImagesRef.current = attachedImages;
+  }, [attachedImages]);
+
+  useEffect(() => {
+    if (
+      !capturedImageEvent ||
+      capturedImageEvent.seq === 0 ||
+      capturedImageEvent.seq === lastCapturedSeqRef.current
+    ) {
+      return;
+    }
+    lastCapturedSeqRef.current = capturedImageEvent.seq;
+    setCapturingImage(false);
+    setHistoryOpen(false);
+    setTemplatesOpen(false);
+    setGlossaryOpen(false);
+    setSettingsOpen(false);
+    setEditingImage(null);
+    if (attachedImagesRef.current.length >= MAX_ATTACHED_IMAGES) {
+      setImageError(`画像は最大${MAX_ATTACHED_IMAGES}枚まで添付できます。`);
+    } else {
+      const nextImg = capturedImageEvent.image;
+      setImageError(null);
+      setAttachedImages((prev) =>
+        prev.length >= MAX_ATTACHED_IMAGES ? prev : [...prev, nextImg]
+      );
+    }
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+  }, [capturedImageEvent]);
+
+  useEffect(() => {
+    if (
+      !capturedErrorEvent ||
+      capturedErrorEvent.seq === 0 ||
+      capturedErrorEvent.seq === lastCaptureErrorSeqRef.current
+    ) {
+      return;
+    }
+    lastCaptureErrorSeqRef.current = capturedErrorEvent.seq;
+    setCapturingImage(false);
+    setHistoryOpen(false);
+    setTemplatesOpen(false);
+    setGlossaryOpen(false);
+    setSettingsOpen(false);
+    setEditingImage(null);
+    setImageError(capturedErrorEvent.message);
+  }, [capturedErrorEvent]);
 
   useEffect(() => {
     if (openSettingsTrigger > 0) {
@@ -561,6 +632,11 @@ export function PromptEditor({
         errorMessage={settingsError}
         onSave={onSaveSettings ?? (() => true)}
         onClose={() => setSettingsOpen(false)}
+        updateStatus={updateStatus}
+        availableUpdateVersion={availableUpdateVersion}
+        updateError={updateError}
+        onCheckForUpdate={onCheckForUpdate}
+        onInstallUpdate={onInstallUpdate}
       />
     );
   }
@@ -736,6 +812,45 @@ export function PromptEditor({
           {hotkeyError}
         </Alert>
       )}
+
+      {availableUpdateVersion &&
+        (updateStatus === "available" || updateStatus === "installing") && (
+          <div
+            className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-3 py-1.5 text-xs"
+            data-testid="update-available-banner"
+          >
+            <span className="truncate">
+              {t("updateAvailablePrefix")} v{availableUpdateVersion}
+            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onInstallUpdate && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  disabled={updateStatus === "installing"}
+                  onClick={() => void onInstallUpdate()}
+                >
+                  {updateStatus === "installing"
+                    ? t("updateInstalling")
+                    : t("updateInstallBtn")}
+                </Button>
+              )}
+              {onDismissUpdate && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-2 text-xs"
+                  disabled={updateStatus === "installing"}
+                  onClick={onDismissUpdate}
+                >
+                  {t("updateLaterBtn")}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
       {status === "error" && errorMessage && (
         <Alert variant="destructive" data-testid="paste-error-banner">

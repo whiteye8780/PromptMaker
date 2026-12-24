@@ -8,9 +8,13 @@ use crate::history::{
     update_history_max_items, DEFAULT_MAX_HISTORY_ITEMS, MAX_HISTORY_ITEMS, MIN_HISTORY_ITEMS,
 };
 use crate::tray_hotkey::{
-    register_shortcuts_from_settings, update_tray_menu_locale, DEFAULT_SHORTCUT_LABEL,
-    PASTE_SHORTCUT_LABEL,
+    register_shortcuts_from_settings, update_tray_menu_locale, DEFAULT_CAPTURE_SHORTCUT_LABEL,
+    DEFAULT_SHORTCUT_LABEL, PASTE_SHORTCUT_LABEL,
 };
+
+fn default_capture_shortcut() -> String {
+    DEFAULT_CAPTURE_SHORTCUT_LABEL.to_string()
+}
 
 fn default_language() -> String {
     "auto".to_string()
@@ -20,6 +24,8 @@ fn default_language() -> String {
 pub struct AppSettings {
     pub summon_shortcut: String,
     pub paste_shortcut: String,
+    #[serde(default = "default_capture_shortcut")]
+    pub capture_shortcut: String,
     pub history_max_items: usize,
     pub auto_start: bool,
     #[serde(default = "default_language")]
@@ -33,6 +39,7 @@ impl Default for AppSettings {
         Self {
             summon_shortcut: DEFAULT_SHORTCUT_LABEL.to_string(),
             paste_shortcut: PASTE_SHORTCUT_LABEL.to_string(),
+            capture_shortcut: default_capture_shortcut(),
             history_max_items: DEFAULT_MAX_HISTORY_ITEMS,
             auto_start: false,
             language: default_language(),
@@ -164,14 +171,18 @@ pub fn normalize_language_pref(raw: &str) -> String {
 pub fn validate_settings(settings: &AppSettings) -> Result<(), String> {
     parse_shortcut_str(&settings.summon_shortcut)?;
     parse_shortcut_str(&settings.paste_shortcut)?;
+    parse_shortcut_str(&settings.capture_shortcut)?;
 
-    if settings
-        .summon_shortcut
-        .trim()
-        .eq_ignore_ascii_case(settings.paste_shortcut.trim())
+    let summon = settings.summon_shortcut.trim();
+    let paste = settings.paste_shortcut.trim();
+    let capture = settings.capture_shortcut.trim();
+
+    if summon.eq_ignore_ascii_case(paste)
+        || summon.eq_ignore_ascii_case(capture)
+        || paste.eq_ignore_ascii_case(capture)
     {
         return Err(
-            "起動ショートカットと貼付ショートカットには別のキーを設定してください。".to_string(),
+            "起動・貼付・撮影ショートカットにはすべて別のキーを設定してください。".to_string(),
         );
     }
 
@@ -217,6 +228,7 @@ pub fn save_settings_to_path(path: &Path, settings: &AppSettings) -> Result<(), 
     let clean = AppSettings {
         summon_shortcut: settings.summon_shortcut.trim().to_string(),
         paste_shortcut: settings.paste_shortcut.trim().to_string(),
+        capture_shortcut: settings.capture_shortcut.trim().to_string(),
         history_max_items: settings.history_max_items,
         auto_start: settings.auto_start,
         language: normalize_language_pref(&settings.language),
@@ -341,13 +353,17 @@ pub fn save_and_apply_settings<R: Runtime>(
 
     let previous = load_settings_from_path(&path);
 
-    if let Err(err) =
-        register_shortcuts_from_settings(app, &incoming.summon_shortcut, &incoming.paste_shortcut)
-    {
+    if let Err(err) = register_shortcuts_from_settings(
+        app,
+        &incoming.summon_shortcut,
+        &incoming.paste_shortcut,
+        &incoming.capture_shortcut,
+    ) {
         let _ = register_shortcuts_from_settings(
             app,
             &previous.summon_shortcut,
             &previous.paste_shortcut,
+            &previous.capture_shortcut,
         );
         return AppSettings {
             error_message: Some(err),
@@ -416,6 +432,13 @@ mod tests {
         };
         assert!(validate_settings(&same).is_err());
 
+        let same_capture = AppSettings {
+            summon_shortcut: "Ctrl+Shift+S".to_string(),
+            capture_shortcut: "ctrl+shift+s".to_string(),
+            ..Default::default()
+        };
+        assert!(validate_settings(&same_capture).is_err());
+
         let zero_limit = AppSettings {
             history_max_items: 0,
             ..Default::default()
@@ -437,6 +460,7 @@ mod tests {
         let custom = AppSettings {
             summon_shortcut: "Ctrl+Alt+P".to_string(),
             paste_shortcut: "Ctrl+Shift+Y".to_string(),
+            capture_shortcut: "Ctrl+Alt+S".to_string(),
             history_max_items: 50,
             auto_start: true,
             language: "en".to_string(),
@@ -447,6 +471,22 @@ mod tests {
         let loaded = load_settings_from_path(&path);
         assert_eq!(loaded, custom);
 
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn defaults_capture_shortcut_for_legacy_settings_json() {
+        let path = temp_settings_file("legacy");
+        let legacy_json = r#"{
+            "summon_shortcut": "Ctrl+Shift+Space",
+            "paste_shortcut": "Ctrl+Alt+V",
+            "history_max_items": 20,
+            "auto_start": false,
+            "language": "ja"
+        }"#;
+        fs::write(&path, legacy_json).expect("write should succeed");
+        let loaded = load_settings_from_path(&path);
+        assert_eq!(loaded.capture_shortcut, DEFAULT_CAPTURE_SHORTCUT_LABEL);
         let _ = fs::remove_file(&path);
     }
 }

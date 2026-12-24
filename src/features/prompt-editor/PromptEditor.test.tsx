@@ -162,4 +162,116 @@ describe("PromptEditor (5 UI states & keybindings)", () => {
     expect(screen.getByTestId("format-error-banner")).toBeInTheDocument();
     expect(textarea).toHaveValue(nearMax);
   });
+
+  it("Hotkey capture: registers captured image, enforces 4-image limit, and displays capture error", async () => {
+    const makeImg = (id: string) => ({
+      id,
+      width: 100,
+      height: 80,
+      data_url: `data:image/png;base64,${id}`,
+      byte_size: 16,
+    });
+
+    const { rerender } = render(
+      <PromptEditor onPaste={vi.fn()} onHide={vi.fn()} />
+    );
+
+    rerender(
+      <PromptEditor
+        onPaste={vi.fn()}
+        onHide={vi.fn()}
+        capturedImageEvent={{ image: makeImg("img-1"), seq: 1 }}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("image-strip")).toBeInTheDocument();
+      expect(screen.getAllByRole("img")).toHaveLength(1);
+    });
+
+    for (const seq of [2, 3, 4]) {
+      rerender(
+        <PromptEditor
+          onPaste={vi.fn()}
+          onHide={vi.fn()}
+          capturedImageEvent={{ image: makeImg(`img-${seq}`), seq }}
+        />
+      );
+    }
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("img")).toHaveLength(4);
+    });
+
+    rerender(
+      <PromptEditor
+        onPaste={vi.fn()}
+        onHide={vi.fn()}
+        capturedImageEvent={{ image: makeImg("img-5"), seq: 5 }}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("img")).toHaveLength(4);
+      expect(screen.getByTestId("image-error-banner")).toHaveTextContent(
+        "画像は最大4枚まで添付できます。"
+      );
+    });
+
+    rerender(
+      <PromptEditor
+        onPaste={vi.fn()}
+        onHide={vi.fn()}
+        capturedErrorEvent={{
+          message: "Windows キャプチャ機能の起動に失敗しました",
+          seq: 1,
+        }}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("image-error-banner")).toHaveTextContent(
+        "Windows キャプチャ機能の起動に失敗しました"
+      );
+    });
+  });
+
+  it("Update banner: shows version, triggers install, supports dismiss, and locks while installing", async () => {
+    const user = userEvent.setup();
+    const onInstallUpdate = vi.fn();
+    const onDismissUpdate = vi.fn();
+
+    const { rerender } = render(
+      <PromptEditor
+        onPaste={vi.fn()}
+        onHide={vi.fn()}
+        updateStatus="available"
+        availableUpdateVersion="0.2.0"
+        onInstallUpdate={onInstallUpdate}
+        onDismissUpdate={onDismissUpdate}
+      />
+    );
+
+    expect(screen.getByTestId("update-available-banner")).toHaveTextContent(
+      "v0.2.0"
+    );
+    await user.click(screen.getByRole("button", { name: "更新して再起動" }));
+    expect(onInstallUpdate).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "後で" }));
+    expect(onDismissUpdate).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PromptEditor
+        onPaste={vi.fn()}
+        onHide={vi.fn()}
+        updateStatus="installing"
+        availableUpdateVersion="0.2.0"
+        onInstallUpdate={onInstallUpdate}
+        onDismissUpdate={onDismissUpdate}
+      />
+    );
+    expect(screen.getByRole("button", { name: "更新中..." })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "後で" })).toBeDisabled();
+  });
 });

@@ -6,12 +6,32 @@ use serde::Serialize;
 #[cfg(any(target_os = "windows", test))]
 use std::io::Cursor;
 #[cfg(any(target_os = "windows", test))]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(target_os = "windows", test))]
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::tray_hotkey::{hide_launcher_window, show_launcher};
+
+static CAPTURING_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+struct CaptureGuard;
+
+impl CaptureGuard {
+    fn try_acquire() -> Option<Self> {
+        CAPTURING_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for CaptureGuard {
+    fn drop(&mut self) {
+        CAPTURING_IN_PROGRESS.store(false, Ordering::SeqCst);
+    }
+}
 
 pub const MAX_ATTACHED_IMAGES: usize = 4;
 
@@ -211,7 +231,10 @@ fn launch_ms_screenclip() -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
+fn run_screenclip_capture<R: Runtime>(
+    app: &AppHandle<R>,
+    show_on_cancel: bool,
+) -> ImageActionResult {
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -264,11 +287,24 @@ pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
         }
     }
 
-    show_launcher(app);
+    if captured.is_some() || show_on_cancel {
+        show_launcher(app);
+    }
     ImageActionResult {
         image: captured,
         error_message: None,
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
+    let Some(_guard) = CaptureGuard::try_acquire() else {
+        return ImageActionResult {
+            image: None,
+            error_message: None,
+        };
+    };
+    run_screenclip_capture(app, true)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -281,6 +317,31 @@ pub fn capture_screenshot<R: Runtime>(app: &AppHandle<R>) -> ImageActionResult {
             "スクリーンショット撮影は Windows 環境でのみ利用できます。".to_string(),
         ),
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn capture_screenshot_via_hotkey<R: Runtime>(app: &AppHandle<R>) {
+    let Some(_guard) = CaptureGuard::try_acquire() else {
+        return;
+    };
+    let result = run_screenclip_capture(app, false);
+    if let Some(err) = result.error_message {
+        let _ = app.emit("screenshot-capture-error", err);
+    } else if let Some(image) = result.image {
+        let _ = app.emit("screenshot-captured", image);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn capture_screenshot_via_hotkey<R: Runtime>(app: &AppHandle<R>) {
+    let Some(_guard) = CaptureGuard::try_acquire() else {
+        return;
+    };
+    show_launcher(app);
+    let _ = app.emit(
+        "screenshot-capture-error",
+        "スクリーンショット撮影は Windows 環境でのみ利用できます。",
+    );
 }
 
 #[cfg(test)]

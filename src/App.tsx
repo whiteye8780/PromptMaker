@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   AppSettings,
   DEFAULT_APP_SETTINGS,
+  UpdateStatus,
 } from "@/features/app-settings/SettingsPanel";
-import { ImageActionResult } from "@/features/image-attach/ImageStrip";
+import {
+  AttachedImage,
+  ImageActionResult,
+} from "@/features/image-attach/ImageStrip";
 import { PasteResult, PromptEditor } from "@/features/prompt-editor/PromptEditor";
 import { PromptHistoryItem } from "@/features/prompt-history/HistoryPanel";
 import { PromptTemplate } from "@/features/prompt-templates/TemplatePanel";
@@ -15,9 +19,11 @@ import { LocaleProvider } from "@/i18n/LocaleContext";
 interface TrayAndHotkeyState {
   shortcut: string;
   paste_shortcut: string;
+  capture_shortcut: string;
   is_window_visible: boolean;
   hotkey_registered: boolean;
   paste_hotkey_registered: boolean;
+  capture_hotkey_registered: boolean;
   error_message: string | null;
 }
 
@@ -58,12 +64,82 @@ export function App() {
   const [customUiItems, setCustomUiItems] = useState<UiGlossaryItem[]>([]);
   const [uiGlossaryLoading, setUiGlossaryLoading] = useState(false);
   const [uiGlossaryError, setUiGlossaryError] = useState<string | null>(null);
+  const [capturedImageEvent, setCapturedImageEvent] = useState<{
+    image: AttachedImage;
+    seq: number;
+  } | null>(null);
+  const [capturedErrorEvent, setCapturedErrorEvent] = useState<{
+    message: string;
+    seq: number;
+  } | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>("idle");
+  const [availableUpdateVersion, setAvailableUpdateVersion] = useState<
+    string | null
+  >(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const pendingUpdateRef = useRef<{
+    version: string;
+    downloadAndInstall: () => Promise<void>;
+  } | null>(null);
+
+  const checkForUpdate = useCallback(async (manual: boolean) => {
+    if (manual) {
+      setUpdateStatus("checking");
+      setUpdateError(null);
+    }
+    try {
+      const { check } = await import("@tauri-apps/plugin-updater");
+      const update = await check();
+      if (update) {
+        pendingUpdateRef.current = update;
+        setAvailableUpdateVersion(update.version);
+        setUpdateStatus("available");
+      } else {
+        pendingUpdateRef.current = null;
+        setAvailableUpdateVersion(null);
+        if (manual) {
+          setUpdateStatus("up-to-date");
+        }
+      }
+    } catch (err) {
+      if (manual) {
+        setUpdateStatus("error");
+        setUpdateError(
+          err instanceof Error ? err.message : "アップデートの確認に失敗しました。"
+        );
+      }
+    }
+  }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    const update = pendingUpdateRef.current;
+    if (!update || updateStatus === "installing") return;
+    setUpdateStatus("installing");
+    setUpdateError(null);
+    try {
+      await update.downloadAndInstall();
+      const { relaunch } = await import("@tauri-apps/plugin-process");
+      await relaunch();
+    } catch (err) {
+      setUpdateStatus("error");
+      setUpdateError(
+        err instanceof Error ? err.message : "アップデートの適用に失敗しました。"
+      );
+    }
+  }, [updateStatus]);
+
+  const handleDismissUpdate = useCallback(() => {
+    setAvailableUpdateVersion(null);
+    setUpdateStatus("idle");
+  }, []);
 
   const refreshHotkeyStatus = useCallback(async () => {
     try {
       const state = await invoke<TrayAndHotkeyState>("get_hotkey_status");
       if (
-        (!state.hotkey_registered || !state.paste_hotkey_registered) &&
+        (!state.hotkey_registered ||
+          !state.paste_hotkey_registered ||
+          !state.capture_hotkey_registered) &&
         state.error_message
       ) {
         setHotkeyError(state.error_message);
@@ -132,6 +208,7 @@ export function App() {
     void refreshTemplates();
     void refreshSettings();
     void refreshUiGlossary();
+    void checkForUpdate(false);
 
     const unlistenShown = listen("launcher-shown", () => {
       setFocusTrigger((prev) => prev + 1);
@@ -143,9 +220,31 @@ export function App() {
       setOpenSettingsTrigger((prev) => prev + 1);
     });
 
+    const unlistenCaptured = listen<AttachedImage>(
+      "screenshot-captured",
+      (event) => {
+        setCapturedImageEvent((prev) => ({
+          image: event.payload,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    );
+
+    const unlistenCaptureError = listen<string>(
+      "screenshot-capture-error",
+      (event) => {
+        setCapturedErrorEvent((prev) => ({
+          message: event.payload,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    );
+
     return () => {
       void unlistenShown.then((u) => u());
       void unlistenOpenSettings.then((u) => u());
+      void unlistenCaptured.then((u) => u());
+      void unlistenCaptureError.then((u) => u());
     };
   }, [
     refreshHotkeyStatus,
@@ -153,6 +252,7 @@ export function App() {
     refreshTemplates,
     refreshSettings,
     refreshUiGlossary,
+    checkForUpdate,
   ]);
 
   const handlePaste = async (text: string, images?: string[]) => {
@@ -337,12 +437,20 @@ export function App() {
         onSaveSettings={handleSaveSettings}
         onPasteImage={handlePasteImage}
         onCaptureScreenshot={handleCaptureScreenshot}
+        capturedImageEvent={capturedImageEvent}
+        capturedErrorEvent={capturedErrorEvent}
         customUiItems={customUiItems}
         uiGlossaryLoading={uiGlossaryLoading}
         uiGlossaryError={uiGlossaryError}
         onOpenUiGlossary={refreshUiGlossary}
         onSaveCustomUi={handleSaveCustomUi}
         onDeleteCustomUi={handleDeleteCustomUi}
+        updateStatus={updateStatus}
+        availableUpdateVersion={availableUpdateVersion}
+        updateError={updateError}
+        onCheckForUpdate={() => checkForUpdate(true)}
+        onInstallUpdate={handleInstallUpdate}
+        onDismissUpdate={handleDismissUpdate}
       />
     </LocaleProvider>
   );

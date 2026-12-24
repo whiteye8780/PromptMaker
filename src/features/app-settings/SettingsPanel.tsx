@@ -7,6 +7,7 @@ import { LanguagePreference } from "@/i18n/translations";
 export interface AppSettings {
   summon_shortcut: string;
   paste_shortcut: string;
+  capture_shortcut?: string;
   history_max_items: number;
   auto_start: boolean;
   language?: LanguagePreference | string;
@@ -16,6 +17,7 @@ export interface AppSettings {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   summon_shortcut: "Ctrl+Shift+Space",
   paste_shortcut: "Ctrl+Alt+V",
+  capture_shortcut: "Ctrl+Shift+S",
   history_max_items: 20,
   auto_start: false,
   language: "auto",
@@ -62,12 +64,25 @@ export function formatShortcutFromEvent(
   return { ok: true, value: parts.join("+") };
 }
 
+export type UpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "up-to-date"
+  | "installing"
+  | "error";
+
 export interface SettingsPanelProps {
   initialSettings: AppSettings;
   saving: boolean;
   errorMessage: string | null;
   onSave: (settings: AppSettings) => Promise<boolean> | boolean;
   onClose: () => void;
+  updateStatus?: UpdateStatus;
+  availableUpdateVersion?: string | null;
+  updateError?: string | null;
+  onCheckForUpdate?: () => Promise<void> | void;
+  onInstallUpdate?: () => Promise<void> | void;
 }
 
 export function SettingsPanel({
@@ -76,14 +91,29 @@ export function SettingsPanel({
   errorMessage,
   onSave,
   onClose,
+  updateStatus = "idle",
+  availableUpdateVersion = null,
+  updateError = null,
+  onCheckForUpdate,
+  onInstallUpdate,
 }: SettingsPanelProps) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState<AppSettings>(initialSettings);
-  const [capturing, setCapturing] = useState<"summon" | "paste" | null>(null);
+  const [draft, setDraft] = useState<AppSettings>({
+    ...DEFAULT_APP_SETTINGS,
+    ...initialSettings,
+    capture_shortcut:
+      initialSettings.capture_shortcut ?? DEFAULT_APP_SETTINGS.capture_shortcut,
+  });
+  const [capturing, setCapturing] = useState<"summon" | "paste" | "capture" | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
-    setDraft(initialSettings);
+    setDraft({
+      ...DEFAULT_APP_SETTINGS,
+      ...initialSettings,
+      capture_shortcut:
+        initialSettings.capture_shortcut ?? DEFAULT_APP_SETTINGS.capture_shortcut,
+    });
   }, [initialSettings]);
 
   useEffect(() => {
@@ -104,7 +134,7 @@ export function SettingsPanel({
   const activeError = localError ?? errorMessage;
 
   const handleShortcutKeyDown = (
-    target: "summon" | "paste",
+    target: "summon" | "paste" | "capture",
     e: React.KeyboardEvent<HTMLButtonElement>
   ) => {
     e.preventDefault();
@@ -120,10 +150,16 @@ export function SettingsPanel({
       return;
     }
 
+    const field =
+      target === "summon"
+        ? "summon_shortcut"
+        : target === "paste"
+          ? "paste_shortcut"
+          : "capture_shortcut";
     setLocalError(null);
     setDraft((prev) => ({
       ...prev,
-      [target === "summon" ? "summon_shortcut" : "paste_shortcut"]: parsed.value,
+      [field]: parsed.value,
     }));
     setCapturing(null);
   };
@@ -135,12 +171,16 @@ export function SettingsPanel({
   };
 
   const handleSave = async () => {
-    if (
-      draft.summon_shortcut.trim().toLowerCase() ===
-      draft.paste_shortcut.trim().toLowerCase()
-    ) {
+    const summon = draft.summon_shortcut.trim().toLowerCase();
+    const paste = draft.paste_shortcut.trim().toLowerCase();
+    const capture = (
+      draft.capture_shortcut ?? DEFAULT_APP_SETTINGS.capture_shortcut ?? ""
+    )
+      .trim()
+      .toLowerCase();
+    if (summon === paste || summon === capture || paste === capture) {
       setLocalError(
-        "起動ショートカットと貼付ショートカットには別のキーを設定してください。"
+        "起動・貼付・撮影ショートカットにはすべて別のキーを設定してください。"
       );
       return;
     }
@@ -262,6 +302,27 @@ export function SettingsPanel({
         </div>
 
         <div className="flex items-center justify-between gap-4">
+          <span className="font-medium text-foreground">
+            {t("captureShortcutLabel")}
+          </span>
+          <button
+            type="button"
+            aria-label="撮影ショートカット設定"
+            disabled={saving}
+            onClick={() => {
+              setLocalError(null);
+              setCapturing("capture");
+            }}
+            onKeyDown={(e) => handleShortcutKeyDown("capture", e)}
+            className="h-8 w-56 rounded-md border border-input bg-background px-3 text-left font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {capturing === "capture"
+              ? t("pressKeyPrompt")
+              : draft.capture_shortcut ?? DEFAULT_APP_SETTINGS.capture_shortcut}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
           <label
             htmlFor="history-max-items"
             className="font-medium text-foreground"
@@ -299,6 +360,69 @@ export function SettingsPanel({
             {t("autoStartLabel")}
           </span>
         </label>
+
+        {onCheckForUpdate && (
+          <div className="flex items-center justify-between gap-4 border-t pt-3">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-medium text-foreground">
+                {t("updateSectionLabel")}
+              </span>
+              {updateStatus === "up-to-date" && (
+                <span
+                  className="text-muted-foreground"
+                  data-testid="settings-update-status"
+                >
+                  {t("updateUpToDate")}
+                </span>
+              )}
+              {updateStatus === "available" && availableUpdateVersion && (
+                <span
+                  className="text-foreground"
+                  data-testid="settings-update-status"
+                >
+                  {t("updateAvailablePrefix")} v{availableUpdateVersion}
+                </span>
+              )}
+              {updateStatus === "error" && (
+                <span
+                  className="text-destructive"
+                  data-testid="settings-update-error"
+                >
+                  {updateError ?? t("updateCheckFailed")}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {updateStatus === "available" && onInstallUpdate && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => void onInstallUpdate()}
+                >
+                  {t("updateInstallBtn")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={
+                  saving ||
+                  updateStatus === "checking" ||
+                  updateStatus === "installing"
+                }
+                onClick={() => void onCheckForUpdate()}
+              >
+                {updateStatus === "checking"
+                  ? t("checkingUpdate")
+                  : updateStatus === "installing"
+                    ? t("updateInstalling")
+                    : t("checkUpdateBtn")}
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       <footer className="flex justify-end">
